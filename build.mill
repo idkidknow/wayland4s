@@ -17,22 +17,35 @@ object core extends Module {
     )
   }
 
-  def waylandIncludeDir = Task.Input {
-    val include =
-      os.proc("/usr/bin/env", "pkg-config", "--variable=includedir", "wayland-client")
-        .call(env = Task.env, propagateEnv = false).out.trim()
-    PathRef(os.Path(include))
+  def waylandIncludeDirStr = Task.Input {
+    os.proc(
+      "/usr/bin/env",
+      "pkg-config",
+      "--variable=includedir",
+      "wayland-client",
+    ).call(env = Task.env, propagateEnv = false)
+      .out
+      .trim()
+  }
+
+  def waylandIncludeDir = Task {
+    PathRef(os.Path(waylandIncludeDirStr())).withRevalidateOnce
   }
 
   object jvm extends CommonModule {
     def generatedSources = Task {
       val dir = Task.dest
       os.proc(
-        "/usr/bin/env", "jextract",
-        "--target-package", "fs2wl.internal",
-        "--library", "wayland-client",
-        "--include-dir", waylandIncludeDir().path,
-        "--output", dir,
+        "/usr/bin/env",
+        "jextract",
+        "--target-package",
+        "fs2wl.internal",
+        "--library",
+        "wayland-client",
+        "--include-dir",
+        waylandIncludeDir().path,
+        "--output",
+        dir,
         "wayland-client-core.h",
       ).call(env = Task.env, propagateEnv = false)
       super.generatedSources() :+ PathRef(dir)
@@ -48,15 +61,24 @@ object core extends Module {
       val include = waylandIncludeDir().path
       val dir = Task.dest
       os.proc(
-        "/usr/bin/env", "sn-bindgen",
-        "--package", "fs2wl.internal.wayland",
-        "--link-name", "wayland-client",
-        "--header", include / "wayland-client-core.h",
-        "--exclude-system-path", include / "wayland-util.h",
-        "--exclude-system-path", include / "wayland-version.h",
+        "/usr/bin/env",
+        "sn-bindgen",
+        "--package",
+        "fs2wl.internal.wayland",
+        "--link-name",
+        "wayland-client",
+        "--header",
+        include / "wayland-client-core.h",
+        "--exclude-system-path",
+        include / "wayland-util.h",
+        "--exclude-system-path",
+        include / "wayland-version.h",
         "--render.no-location",
-        "--macros", "WL_*,WAYLAND_*", "--render.only-valid-macros",
-        "--out", dir / "Wayland.scala",
+        "--macros",
+        "WL_*,WAYLAND_*",
+        "--render.only-valid-macros",
+        "--out",
+        dir / "Wayland.scala",
       ).call(env = Task.env, propagateEnv = false)
       super.generatedSources() :+ PathRef(dir)
     }
