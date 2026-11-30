@@ -11,7 +11,8 @@ import wayland.functions as wl
 import wayland.structs.wl_display
 
 private[internal] object Platform extends PlatformAPI {
-  opaque type ClientDisplay <: AnyRef = Ptr[wl_display]
+  opaque type Proxy <: AnyRef = Ptr[?]
+  opaque type ClientDisplay <: Proxy = Ptr[wl_display]
 
   private def wl_display_connect_invoke(
       name: CString
@@ -28,4 +29,10 @@ private[internal] object Platform extends PlatformAPI {
 
   def wl_display_disconnect(display: ClientDisplay): Unit =
     wl.wl_display_disconnect(display)
+
+  private inline def cast[A](p: Ptr[?]): Ptr[A] = p.asInstanceOf[Ptr[A]]
+
+  def wl_proxy_get_id(proxy: Proxy): Int = wl.wl_proxy_get_id(cast(proxy)).toInt
+  def wl_proxy_get_version(proxy: Proxy): Int =
+    wl.wl_proxy_get_version(cast(proxy)).toInt
 }

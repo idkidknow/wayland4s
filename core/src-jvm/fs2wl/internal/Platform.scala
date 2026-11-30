@@ -4,7 +4,8 @@ import java.lang.foreign.*
 import scala.util.Using
 
 private[internal] object Platform extends PlatformAPI {
-  opaque type ClientDisplay <: AnyRef = MemorySegment
+  opaque type Proxy <: AnyRef = MemorySegment
+  opaque type ClientDisplay <: Proxy = MemorySegment
 
   private lazy val wl_display_connect_handle = Linker
     .nativeLinker()
@@ -35,4 +36,9 @@ private[internal] object Platform extends PlatformAPI {
 
   def wl_display_disconnect(display: ClientDisplay): Unit =
     wayland_client_core_h.wl_display_disconnect(display)
+
+  def wl_proxy_get_id(proxy: Proxy): Int =
+    wayland_client_core_h.wl_proxy_get_id(proxy)
+  def wl_proxy_get_version(proxy: Proxy): Int =
+    wayland_client_core_h.wl_proxy_get_version(proxy)
 }
