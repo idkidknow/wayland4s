@@ -17,35 +17,37 @@ import wayland.structs.wl_message
 import wayland.unions.wl_argument
 
 private[internal] object Platform extends PlatformAPI {
-  opaque type Proxy <: AnyRef = Ptr[?]
-  opaque type ClientDisplay <: Proxy = Ptr[wl_display]
+  opaque type CString <: AnyRef = Ptr[CChar]
+  opaque type WlInterface <: AnyRef = Ptr[wl_interface]
+  opaque type WlMessage <: AnyRef = Ptr[wl_message]
+  opaque type WlArgumentArray <: AnyRef = Ptr[wl_argument]
+  opaque type WlProxy <: AnyRef = Ptr[?]
+  opaque type WlDisplay <: WlProxy = Ptr[wl_display]
 
-  def wl_display_connect(name: CString | Null): Either[Int, ClientDisplay] = {
+  def wl_display_connect(name: CString | Null): Either[Int, WlDisplay] = {
     val display = wl.wl_display_connect(name)
     if (display == null) Left(errno) else Right(display)
   }
 
-  def wl_display_disconnect(display: ClientDisplay): Unit =
+  def wl_display_disconnect(display: WlDisplay): Unit =
     wl.wl_display_disconnect(display)
-
-  opaque type Interface <: AnyRef = Ptr[wl_interface]
 
   private lazy val interfaceCleaner = java.lang.ref.Cleaner.create()
 
-  def buildInterface(interface: ProtocolInterface): Interface = {
+  def buildWlInterface(interface: ProtocolInterface): WlInterface = {
     given zone: Zone = Zone.open()
 
     def types(
         targets: Vector[Option[ProtocolInterface]]
-    ): Ptr[Ptr[wl_interface]] = {
+    ): Ptr[WlInterface] = {
       if (targets.isEmpty) return null
-      val array = alloc[Ptr[wl_interface]](targets.size)
+      val array = alloc[WlInterface](targets.size)
       for ((target, i) <- targets.zipWithIndex)
         array(i) = target.map(_.native).orNull
       array
     }
 
-    def messages(ms: Vector[Message]): Ptr[wl_message] = {
+    def messages(ms: Vector[Message]): WlMessage = {
       if (ms.isEmpty) return null
       val array = alloc[wl_message](ms.size)
       for ((m, i) <- ms.zipWithIndex) {
@@ -77,47 +79,46 @@ private[internal] object Platform extends PlatformAPI {
 
   private inline def cast[A](p: Ptr[?]): Ptr[A] = p.asInstanceOf[Ptr[A]]
 
-  opaque type Pointer[A] <: AnyRef = Ptr[A]
-  type Argument = wl_argument
   opaque type Allocator <: AnyRef = Zone
 
   def withMemory[A](use: Allocator => A): A =
     Zone.acquire(use)
 
   extension (zone: Allocator) {
-    def allocateArguments(count: Int): Arguments =
+    def allocateWlArgumentArray(count: Int): WlArgumentArray =
       alloc[wl_argument](count)(using zone)
     def utf8(value: String | Null): CString | Null =
       toCString(value, UTF_8)(using zone)
   }
 
-  extension (args: Arguments) {
+  extension (args: WlArgumentArray) {
     def setInt(index: Int, value: Int): Unit = args(index).i = value
     def setString(index: Int, value: CString | Null): Unit =
       args(index).s = value
-    def setObject(index: Int, value: Proxy | Null): Unit =
+    def setObject(index: Int, value: WlProxy | Null): Unit =
       args(index).o = cast(value)
     def setFd(index: Int, value: Int): Unit = args(index).h = value
   }
 
-  def wl_display_flush(display: ClientDisplay): Either[Int, Int] = {
+  def wl_display_flush(display: WlDisplay): Either[Int, Int] = {
     val result = wl.wl_display_flush(display)
     if (result < 0) Left(errno) else Right(result)
   }
 
-  def wl_proxy_get_id(proxy: Proxy): Int = wl.wl_proxy_get_id(cast(proxy)).toInt
-  def wl_proxy_get_version(proxy: Proxy): Int =
+  def wl_proxy_get_id(proxy: WlProxy): Int =
+    wl.wl_proxy_get_id(cast(proxy)).toInt
+  def wl_proxy_get_version(proxy: WlProxy): Int =
     wl.wl_proxy_get_version(cast(proxy)).toInt
-  def wl_proxy_destroy(proxy: Proxy): Unit = wl.wl_proxy_destroy(cast(proxy))
+  def wl_proxy_destroy(proxy: WlProxy): Unit = wl.wl_proxy_destroy(cast(proxy))
 
   def wl_proxy_marshal_array_flags(
-      proxy: Proxy,
+      proxy: WlProxy,
       opcode: Int,
-      interface: Interface | Null,
+      interface: WlInterface | Null,
       version: Int,
       flags: Int,
-      args: Arguments | Null,
-  ): Either[Int, Proxy | Null] = {
+      args: WlArgumentArray | Null,
+  ): Either[Int, WlProxy | Null] = {
     val result = wl.wl_proxy_marshal_array_flags(
       cast(proxy),
       opcode.toUInt,

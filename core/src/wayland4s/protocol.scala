@@ -1,8 +1,8 @@
 package wayland4s
 
 trait ProtocolInterface {
-  private[wayland4s] final lazy val native: internal.Interface =
-    internal.buildInterface(this)
+  private[wayland4s] final lazy val native: internal.WlInterface =
+    internal.buildWlInterface(this)
 
   def name: String
   def version: Int

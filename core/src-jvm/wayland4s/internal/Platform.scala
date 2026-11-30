@@ -8,8 +8,12 @@ import java.lang.invoke.MethodHandle
 import scala.util.Using
 
 private[internal] object Platform extends PlatformAPI {
-  opaque type Proxy <: AnyRef = MemorySegment
-  opaque type ClientDisplay <: Proxy = MemorySegment
+  opaque type CString <: AnyRef = MemorySegment
+  opaque type WlInterface <: AnyRef = MemorySegment
+  opaque type WlMessage <: AnyRef = MemorySegment
+  opaque type WlArgumentArray <: AnyRef = MemorySegment
+  opaque type WlProxy <: AnyRef = MemorySegment
+  opaque type WlDisplay <: WlProxy = MemorySegment
 
   private def capturing(
       address: MemorySegment,
@@ -28,7 +32,7 @@ private[internal] object Platform extends PlatformAPI {
     WaylandClient.wl_display_connect$descriptor(),
   )
 
-  def wl_display_connect(name: CString | Null): Either[Int, ClientDisplay] = {
+  def wl_display_connect(name: CString | Null): Either[Int, WlDisplay] = {
     val display =
       wl_display_connect_handle.invokeExact(
         Errno.buffer,
@@ -37,12 +41,10 @@ private[internal] object Platform extends PlatformAPI {
     if (display.address() == 0) Left(Errno.value) else Right(display)
   }
 
-  def wl_display_disconnect(display: ClientDisplay): Unit =
+  def wl_display_disconnect(display: WlDisplay): Unit =
     WaylandClient.wl_display_disconnect(display)
 
-  opaque type Interface <: AnyRef = MemorySegment
-
-  def buildInterface(interface: ProtocolInterface): Interface = {
+  def buildWlInterface(interface: ProtocolInterface): WlInterface = {
     val arena = Arena.ofAuto()
 
     def types(targets: Vector[Option[ProtocolInterface]]): MemorySegment = {
@@ -57,7 +59,7 @@ private[internal] object Platform extends PlatformAPI {
       array
     }
 
-    def messages(ms: Vector[Message]): MemorySegment = {
+    def messages(ms: Vector[Message]): WlMessage = {
       if (ms.isEmpty) return MemorySegment.NULL
       val array = wl_message.allocateArray(ms.size, arena)
       for ((m, i) <- ms.zipWithIndex) {
@@ -80,26 +82,24 @@ private[internal] object Platform extends PlatformAPI {
     ptr
   }
 
-  opaque type Pointer[A] <: AnyRef = MemorySegment
-  type Argument = wl_argument
   opaque type Allocator <: AnyRef = Arena
 
   def withMemory[A](use: Allocator => A): A =
     Using.resource(Arena.ofConfined())(use)
 
   extension (arena: Allocator) {
-    def allocateArguments(count: Int): Arguments =
+    def allocateWlArgumentArray(count: Int): WlArgumentArray =
       wl_argument.allocateArray(count, arena)
     def utf8(value: String | Null): CString | Null =
       if (value == null) null else arena.allocateFrom(value)
   }
 
-  extension (args: Arguments) {
+  extension (args: WlArgumentArray) {
     def setInt(index: Int, value: Int): Unit =
       wl_argument.i(wl_argument.asSlice(args, index), value)
     def setString(index: Int, value: CString | Null): Unit =
       wl_argument.s(wl_argument.asSlice(args, index), cPointer(value))
-    def setObject(index: Int, value: Proxy | Null): Unit =
+    def setObject(index: Int, value: WlProxy | Null): Unit =
       wl_argument.o(wl_argument.asSlice(args, index), cPointer(value))
     def setFd(index: Int, value: Int): Unit =
       wl_argument.h(wl_argument.asSlice(args, index), value)
@@ -115,16 +115,16 @@ private[internal] object Platform extends PlatformAPI {
     WaylandClient.wl_display_flush$address(),
     WaylandClient.wl_display_flush$descriptor(),
   )
-  def wl_display_flush(display: ClientDisplay): Either[Int, Int] = {
+  def wl_display_flush(display: WlDisplay): Either[Int, Int] = {
     val result = wl_display_flush_handle.invokeExact(Errno.buffer, display): Int
     if (result < 0) Left(Errno.value) else Right(result)
   }
 
-  def wl_proxy_get_id(proxy: Proxy): Int =
+  def wl_proxy_get_id(proxy: WlProxy): Int =
     WaylandClient.wl_proxy_get_id(proxy)
-  def wl_proxy_get_version(proxy: Proxy): Int =
+  def wl_proxy_get_version(proxy: WlProxy): Int =
     WaylandClient.wl_proxy_get_version(proxy)
-  def wl_proxy_destroy(proxy: Proxy): Unit =
+  def wl_proxy_destroy(proxy: WlProxy): Unit =
     WaylandClient.wl_proxy_destroy(proxy)
 
   private lazy val wl_proxy_marshal_array_flags_handle = capturing(
@@ -132,13 +132,13 @@ private[internal] object Platform extends PlatformAPI {
     WaylandClient.wl_proxy_marshal_array_flags$descriptor(),
   )
   def wl_proxy_marshal_array_flags(
-      proxy: Proxy,
+      proxy: WlProxy,
       opcode: Int,
-      interface: Interface | Null,
+      interface: WlInterface | Null,
       version: Int,
       flags: Int,
-      args: Arguments | Null,
-  ): Either[Int, Proxy | Null] = {
+      args: WlArgumentArray | Null,
+  ): Either[Int, WlProxy | Null] = {
     val result = wl_proxy_marshal_array_flags_handle.invokeExact(
       Errno.buffer,
       proxy,

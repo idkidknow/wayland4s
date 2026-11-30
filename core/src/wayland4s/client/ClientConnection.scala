@@ -12,7 +12,7 @@ import scala.collection.mutable
 import scala.util.control.NonFatal
 
 final class ClientConnection[F[_]] private (
-    displayPtr: internal.ClientDisplay,
+    displayPtr: internal.WlDisplay,
     mutex: Mutex[F],
 )(using F: Async[F]) {
   import ClientConnection.TryFlushResult
@@ -21,7 +21,7 @@ final class ClientConnection[F[_]] private (
 
   /** A handle is live as long as it has an entry in this connection's table. */
   private val knownProxies =
-    mutable.Map[Proxy[F, ?], internal.Proxy](display -> displayPtr)
+    mutable.Map[Proxy[F, ?], internal.WlProxy](display -> displayPtr)
 
   private val locked: Resource[F, Locked] = mutex.lock.map(_ => new Locked)
 
@@ -29,7 +29,7 @@ final class ClientConnection[F[_]] private (
   private final class Locked {
     final class Live[I] private[Locked] (
         val handle: Proxy[F, I],
-        val ptr: internal.Proxy,
+        val ptr: internal.WlProxy,
     )
 
     enum Arg {
@@ -86,13 +86,13 @@ final class ClientConnection[F[_]] private (
       ()
     }
 
-    private def writeArguments(
+    private def writeWlArgumentArray(
         memory: internal.Allocator,
         args: Vector[Arg],
-    ): internal.Arguments | Null = {
+    ): internal.WlArgumentArray | Null = {
       import internal.*
       if (args.isEmpty) return null
-      val array = memory.allocateArguments(args.size)
+      val array = memory.allocateWlArgumentArray(args.size)
       for ((arg, i) <- args.iterator.zipWithIndex) {
         arg match {
           case Arg.SInt(bits) => array.setInt(i, bits)
@@ -118,7 +118,7 @@ final class ClientConnection[F[_]] private (
         child: Option[ClientInterface[?]],
         version: Option[Int],
         args: Vector[Arg],
-    ): internal.Proxy | Null = {
+    ): internal.WlProxy | Null = {
       val msg = target.handle.interface.requests(opcode)
       val ptr = target.ptr
       val targetVersion = internal.wl_proxy_get_version(ptr)
@@ -128,7 +128,7 @@ final class ClientConnection[F[_]] private (
       )
       val descriptor = child.map(_.native).orNull
       internal.withMemory { mem =>
-        val array = writeArguments(mem, args)
+        val array = writeWlArgumentArray(mem, args)
         val result = internal.wl_proxy_marshal_array_flags(
           ptr,
           opcode,
@@ -151,7 +151,7 @@ final class ClientConnection[F[_]] private (
 
   /** Add a proxy created on this connection to `knownProxies`. */
   private def adopt[I](
-      ptr: internal.Proxy,
+      ptr: internal.WlProxy,
       interface: ClientInterface[I],
   ): Proxy[F, I] = {
     try {
@@ -163,7 +163,7 @@ final class ClientConnection[F[_]] private (
     }
   }
 
-  private def inspect[A](p: Proxy[F, ?])(f: internal.Proxy => A): F[A] =
+  private def inspect[A](p: Proxy[F, ?])(f: internal.WlProxy => A): F[A] =
     locked.use { scope =>
       F.delay(scope.resolve(p).map(live => f(live.ptr))).rethrow
     }
