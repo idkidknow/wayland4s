@@ -14,14 +14,35 @@ import scala.util.control.NonFatal
 final class ClientConnection[F[_]] private (
     displayPtr: internal.WlDisplay,
     mutex: Mutex[F],
+    dispatcher: internal.Dispatcher,
 )(using F: Async[F]) {
+  // libwayland invokes this callback during dispatch while the connection lock is held.
+  dispatcher.onEvent { (target, opcode, _, args) =>
+    try {
+      recover(target).foreach { p =>
+        pending.enqueue(deliver(p, opcode, new EventReader[F](args)))
+      }
+    } catch {
+      case NonFatal(t) =>
+        if (dispatchFailure.isEmpty) dispatchFailure = Some(t)
+    }
+    0
+  }
+
   import ClientConnection.TryFlushResult
 
-  val display: Proxy[F, WlDisplay] = new Proxy(this, WlDisplay)
+  val display: Proxy[F, WlDisplay] = new Proxy(this, WlDisplay, 0L)
+
+  private final case class Entry(handle: Proxy[F, ?], ptr: internal.WlProxy)
 
   /** A handle is live as long as it has an entry in this connection's table. */
-  private val knownProxies =
-    mutable.Map[Proxy[F, ?], internal.WlProxy](display -> displayPtr)
+  private val knownProxies: mutable.LongMap[Entry] =
+    mutable.LongMap(display.token -> Entry(display, displayPtr))
+  private var lastToken: Long = display.token
+
+  private val pending: mutable.Queue[Incoming[F]] =
+    mutable.Queue.empty[Incoming[F]]
+  private var dispatchFailure: Option[Throwable] = None
 
   private val locked: Resource[F, Locked] = mutex.lock.map(_ => new Locked)
 
@@ -50,8 +71,8 @@ final class ClientConnection[F[_]] private (
           )
         )
       else
-        knownProxies.get(p) match {
-          case Some(ptr) => Right(new Live(p, ptr))
+        knownProxies.get(p.token) match {
+          case Some(entry) => Right(new Live(p, entry.ptr))
           case None =>
             Left(
               new IllegalStateException(
@@ -82,7 +103,7 @@ final class ClientConnection[F[_]] private (
       } yield (receiver, arguments)
 
     def retire(p: Live[?]): Unit = {
-      knownProxies -= p.handle
+      knownProxies -= p.handle.token
       ()
     }
 
@@ -149,18 +170,46 @@ final class ClientConnection[F[_]] private (
     }
   }
 
+  private def deliver[I](
+      p: Proxy[F, I],
+      opcode: Int,
+      reader: EventReader[F],
+  ): Incoming[F] =
+    Incoming.From(p, p.interface.decode(opcode, reader))
+
   /** Add a proxy created on this connection to `knownProxies`. */
   private def adopt[I](
       ptr: internal.WlProxy,
       interface: ClientInterface[I],
   ): Proxy[F, I] = {
     try {
-      val p = new Proxy(this, interface)
-      knownProxies.update(p, ptr)
+      lastToken = Math.incrementExact(lastToken)
+      val p = new Proxy(this, interface, lastToken)
+      if (dispatcher.install(ptr, internal.fromAddress(p.token)) != 0) {
+        throw new IllegalStateException(
+          s"could not install dispatcher for ${interface.name}"
+        )
+      }
+      knownProxies.update(p.token, Entry(p, ptr))
       p
     } catch {
       case NonFatal(t) => internal.wl_proxy_destroy(ptr); throw t
     }
+  }
+
+  private def recover(ptr: internal.WlProxy): Option[Proxy[F, ?]] = {
+    // The bootstrap display uses libwayland's own listener and user_data.
+    if (internal.addressOf(ptr) == internal.addressOf(displayPtr))
+      return Some(display)
+    // The closure pins this C pointer during dispatch. Its marker and token
+    // are installed once and stay immutable even while the object retires.
+    require(
+      internal.addressOf(internal.wl_proxy_get_listener(ptr)) == internal
+        .addressOf(dispatcher.marker),
+      "foreign Wayland proxy",
+    )
+    val token = internal.addressOf(internal.wl_proxy_get_user_data(ptr))
+    knownProxies.get(token).map(_.handle)
   }
 
   private def inspect[A](p: Proxy[F, ?])(f: internal.WlProxy => A): F[A] =
@@ -232,12 +281,37 @@ final class ClientConnection[F[_]] private (
     }.rethrow
   }
 
+  private def dispatch(call: => Either[Int, Int]): Vector[Incoming[F]] = {
+    require(knownProxies.contains(display.token), "closed connection")
+    call.fold(
+      n => throw new IOException(s"Wayland dispatch failed (errno=$n)"),
+      identity,
+    )
+    dispatchFailure.foreach(throw _)
+    pending.dequeueAll(_ => true).toVector
+  }
+
+  def dispatchPending: F[Vector[Incoming[F]]] =
+    mutex.lock.surround(
+      F.delay(dispatch(internal.wl_display_dispatch_pending(displayPtr)))
+    )
+
+  def blockingDispatch: F[Vector[Incoming[F]]] =
+    mutex.lock.surround(
+      F.blocking(dispatch(internal.wl_display_dispatch(displayPtr)))
+    )
+
   private def disconnect: F[Unit] = mutex.lock.surround(F.blocking {
-    if (knownProxies.remove(display).isDefined) {
-      try knownProxies.valuesIterator.foreach(internal.wl_proxy_destroy)
-      finally {
+    if (knownProxies.remove(display.token).isDefined) {
+      try {
+        pending.clear()
+        knownProxies.valuesIterator.foreach(entry =>
+          internal.wl_proxy_destroy(entry.ptr)
+        )
+      } finally {
         knownProxies.clear()
         internal.wl_display_disconnect(displayPtr)
+        dispatcher.close()
       }
     }
   })
@@ -257,13 +331,20 @@ object ClientConnection {
             internal
               .withMemory(mem => internal.wl_display_connect(mem.utf8(value)))
         }
-        connected.fold(
+        val ptr = connected.fold(
           errno =>
             throw new IOException(
               s"wl_display_connect failed (errno=$errno)"
             ),
-          display => new ClientConnection[F](display, mutex),
+          identity,
         )
+        try {
+          val dispatcher = internal.Dispatcher.open()
+          try new ClientConnection[F](ptr, mutex, dispatcher)
+          catch { case NonFatal(t) => dispatcher.close(); throw t }
+        } catch {
+          case NonFatal(t) => internal.wl_display_disconnect(ptr); throw t
+        }
       })(_.disconnect)
     }
 

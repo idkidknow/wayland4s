@@ -5,10 +5,13 @@
 
 --include-function wl_display_connect
 --include-function wl_display_disconnect
+--include-function wl_display_dispatch_pending
 --include-function wl_display_flush
 
 --include-function wl_proxy_get_id
 --include-function wl_proxy_get_version
+--include-function wl_proxy_get_listener
+--include-function wl_proxy_get_user_data
 --include-function wl_proxy_add_dispatcher
 --include-function wl_proxy_destroy
 --include-function wl_proxy_marshal_array_flags
@@ -16,3 +19,4 @@
 --include-function close
 --include-constant EAGAIN
 --include-constant EWOULDBLOCK
+--include-function wl_display_dispatch

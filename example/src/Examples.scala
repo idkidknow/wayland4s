@@ -3,7 +3,6 @@ package wayland4s.example
 import cats.effect.ExitCode
 import cats.effect.IO
 import cats.effect.IOApp
-import cats.effect.Resource
 import wayland4s.client.*
 import wayland4s.client.protocol.*
 
@@ -33,8 +32,8 @@ object Examples extends IOApp {
   }
 
   private def requestRegistry(connection: ClientConnection[IO]): IO[Unit] =
-    Resource
-      .make(connection.display.getRegistry)(p => Proxy.destroyLocal(p))
+    Proxy
+      .local(connection.display.getRegistry)
       .use { p =>
         Proxy.id(p).flatMap { id =>
           IO.println(s"Allocated wl_registry id=$id")
@@ -48,10 +47,18 @@ object Examples extends IOApp {
       case Nil | List("connect") => connection.use(inspect).as(ExitCode.Success)
       case List("request-registry") =>
         connection.use(requestRegistry).as(ExitCode.Success)
+      case List("roundtrip") => connection.use(roundtrip).as(ExitCode.Success)
       case _ =>
         IO.consoleForIO
-          .errorln("Usage: example [connect | request-registry]")
+          .errorln("Usage: example [connect | request-registry | roundtrip]")
           .as(ExitCode.Error)
     }
   }
+  private def roundtrip(c: ClientConnection[IO]): IO[Unit] =
+    Proxy.local(c.display.sync).use { callback =>
+      def next: IO[Unit] = c.blockingDispatch.flatMap { events =>
+        if (events.exists(_.target eq callback)) IO.unit else next
+      }
+      next
+    }
 }

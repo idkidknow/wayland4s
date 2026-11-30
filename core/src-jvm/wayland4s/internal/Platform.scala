@@ -121,6 +121,12 @@ private[internal] object Platform extends PlatformAPI {
     if (address == 0) null else MemorySegment.ofAddress(address)
   def addressOf(p: Address | Null): Long = if (p == null) 0L else p.address()
 
+  def argumentInt(args: WlArgumentArray, i: Int): Int =
+    wl_argument.i(wl_argument.asSlice(args, i))
+  def argumentString(args: WlArgumentArray, i: Int): String | Null = {
+    val value = wl_argument.s(wl_argument.asSlice(args, i))
+    if (value.address() == 0) null else value.getString(0)
+  }
   private lazy val wl_display_flush_handle = capturing(
     WaylandClient.wl_display_flush$address(),
     WaylandClient.wl_display_flush$descriptor(),
@@ -171,6 +177,19 @@ private[internal] object Platform extends PlatformAPI {
   def isWouldBlock(errno: Int): Boolean =
     errno == WaylandClient.EAGAIN() || errno == WaylandClient.EWOULDBLOCK()
 
+  private lazy val wl_display_dispatch_pending_handle = capturing(
+    WaylandClient.wl_display_dispatch_pending$address(),
+    WaylandClient.wl_display_dispatch_pending$descriptor(),
+  )
+  private lazy val dispatchHandle = capturing(
+    WaylandClient.wl_display_dispatch$address(),
+    WaylandClient.wl_display_dispatch$descriptor(),
+  )
+  def wl_display_dispatch(display: WlDisplay): Either[Int, Int] =
+    displayCall(dispatchHandle, display)
+  def wl_display_dispatch_pending(display: WlDisplay): Either[Int, Int] =
+    displayCall(wl_display_dispatch_pending_handle, display)
+
   private lazy val dispatcherEntry = wl_dispatcher_func_t.allocate(
     (marker, target, opcode, message, args) =>
       Dispatcher.dispatch(marker, target, opcode, message, nullable(args)),
@@ -188,4 +207,8 @@ private[internal] object Platform extends PlatformAPI {
       marker,
       cPointer(userData),
     )
+  def wl_proxy_get_listener(proxy: WlProxy): Address | Null =
+    nullable(WaylandClient.wl_proxy_get_listener(proxy))
+  def wl_proxy_get_user_data(proxy: WlProxy): Address | Null =
+    nullable(WaylandClient.wl_proxy_get_user_data(proxy))
 }

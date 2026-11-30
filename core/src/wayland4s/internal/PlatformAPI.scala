@@ -34,6 +34,9 @@ private[internal] trait PlatformAPI {
     def setFd(index: Int, value: Int): Unit
   }
 
+  def argumentInt(args: WlArgumentArray, i: Int): Int
+  def argumentString(args: WlArgumentArray, i: Int): String | Null
+
   type Allocator <: AnyRef
   extension (memory: Allocator) {
     def allocateWlArgumentArray(count: Int): WlArgumentArray
@@ -73,12 +76,18 @@ private[internal] trait PlatformAPI {
 
   def isWouldBlock(errno: Int): Boolean
 
+  def wl_display_dispatch(display: WlDisplay): Either[Int, Int]
+  def wl_display_dispatch_pending(display: WlDisplay): Either[Int, Int]
+
   /** wl_proxy_add_dispatcher with shared dispatcher C function. */
   def installDispatcher(
       proxy: WlProxy,
       marker: Address,
       userData: Address | Null,
   ): Int
+
+  def wl_proxy_get_listener(proxy: WlProxy): Address | Null
+  def wl_proxy_get_user_data(proxy: WlProxy): Address | Null
 }
 
 export Platform.*

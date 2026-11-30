@@ -113,6 +113,9 @@ private[internal] object Platform extends PlatformAPI {
     address.toPtr[Byte]
   def addressOf(p: Address | Null): Long = if (p == null) 0L else p.toLong
 
+  def argumentInt(args: WlArgumentArray, i: Int): Int = args(i).i
+  def argumentString(args: WlArgumentArray, i: Int): String | Null =
+    fromCString(args(i).s, UTF_8)
   def wl_display_flush(display: WlDisplay): Either[Int, Int] = {
     val result = wl.wl_display_flush(display)
     if (result < 0) Left(errno) else Right(result)
@@ -146,6 +149,15 @@ private[internal] object Platform extends PlatformAPI {
   def isWouldBlock(errno: Int): Boolean =
     errno == EAGAIN || errno == EWOULDBLOCK
 
+  def wl_display_dispatch(display: WlDisplay): Either[Int, Int] = {
+    val result = wl.wl_display_dispatch(display)
+    if (result < 0) Left(errno) else Right(result)
+  }
+  def wl_display_dispatch_pending(display: WlDisplay): Either[Int, Int] = {
+    val result = wl.wl_display_dispatch_pending(display)
+    if (result < 0) Left(errno) else Right(result)
+  }
+
   private val dispatcherEntry = wl_dispatcher_func_t(
     CFuncPtr5.fromScalaFunction((marker, target, opcode, message, args) =>
       Dispatcher.dispatch(marker, target, opcode.toInt, message, args)
@@ -163,4 +175,8 @@ private[internal] object Platform extends PlatformAPI {
       cast(marker),
       cast(userData),
     )
+  def wl_proxy_get_listener(proxy: WlProxy): Address | Null =
+    wl.wl_proxy_get_listener(cast(proxy))
+  def wl_proxy_get_user_data(proxy: WlProxy): Address | Null =
+    wl.wl_proxy_get_user_data(cast(proxy))
 }
