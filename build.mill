@@ -16,14 +16,14 @@ object core extends Module {
     )
   }
 
-  object jvm extends CommonModule {
-    def waylandIncludeDir = Task.Input {
-      val include =
-        os.proc("/usr/bin/env", "pkg-config", "--variable=includedir", "wayland-client")
-          .call(env = Task.env, propagateEnv = false).out.trim()
-      PathRef(os.Path(include))
-    }
+  def waylandIncludeDir = Task.Input {
+    val include =
+      os.proc("/usr/bin/env", "pkg-config", "--variable=includedir", "wayland-client")
+        .call(env = Task.env, propagateEnv = false).out.trim()
+    PathRef(os.Path(include))
+  }
 
+  object jvm extends CommonModule {
     def generatedSources = Task {
       val dir = Task.dest
       os.proc(
@@ -42,5 +42,22 @@ object core extends Module {
     def scalaNativeVersion = "0.5.13"
     def nativeIncrementalCompilation = true
     def resources = Task.Sources("resources", "resources-native")
+
+    def generatedSources = Task {
+      val include = waylandIncludeDir().path
+      val dir = Task.dest
+      os.proc(
+        "/usr/bin/env", "sn-bindgen",
+        "--package", "fs2wl.internal.wayland",
+        "--link-name", "wayland-client",
+        "--header", include / "wayland-client-core.h",
+        "--exclude-system-path", include / "wayland-util.h",
+        "--exclude-system-path", include / "wayland-version.h",
+        "--render.no-location",
+        "--macros", "WL_*,WAYLAND_*", "--render.only-valid-macros",
+        "--out", dir / "Wayland.scala",
+      ).call(env = Task.env, propagateEnv = false)
+      super.generatedSources() :+ PathRef(dir)
+    }
   }
 }

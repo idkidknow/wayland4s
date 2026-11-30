@@ -8,6 +8,7 @@
         packages = with pkgs; [
           jdk25_headless
           config.packages.jextract
+          config.packages.sn-bindgen
           curl
           llvmPackages.llvm
           metals
