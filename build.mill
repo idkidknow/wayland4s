@@ -1,6 +1,7 @@
 //| mill-version: 1.4.0
 //| mvnDeps:
 //| - com.goyeau::mill-scalafix::0.6.2
+//| - ch.epfl.scala:scalafix-interfaces:0.14.10
 
 package build
 import mill.*, scalalib.*, scalanativelib.*, scalanativelib.api.*
