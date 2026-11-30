@@ -19,7 +19,6 @@
         ];
 
         buildInputs = with pkgs; [
-          libffi
           libunwind
           zlib
           boehmgc

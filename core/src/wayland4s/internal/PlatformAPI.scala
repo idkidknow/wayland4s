@@ -4,6 +4,9 @@ import wayland4s.ProtocolInterface
 
 private[internal] trait PlatformAPI {
 
+  /** `void *` */
+  type Address <: AnyRef
+
   /** `char *` */
   type CString <: AnyRef
 
@@ -17,7 +20,7 @@ private[internal] trait PlatformAPI {
   type WlArgumentArray <: AnyRef
 
   /** `struct wl_proxy *` */
-  type WlProxy <: AnyRef
+  type WlProxy <: Address
 
   /** `struct wl_display *` */
   type WlDisplay <: WlProxy
@@ -39,6 +42,14 @@ private[internal] trait PlatformAPI {
 
   /** Allocations are scoped to this call and its thread. */
   def withMemory[A](use: Allocator => A): A
+
+  /** A unique implementation pointer for a connection and the action that frees
+   *  it.
+   */
+  def allocateDispatcherMarker(): (Address, () => Unit)
+
+  def fromAddress(address: Long): Address | Null
+  def addressOf(p: Address | Null): Long
 
   /** Return the connected display, or the errno from the failed call. */
   def wl_display_connect(name: CString | Null): Either[Int, WlDisplay]
@@ -62,6 +73,12 @@ private[internal] trait PlatformAPI {
 
   def isWouldBlock(errno: Int): Boolean
 
+  /** wl_proxy_add_dispatcher with shared dispatcher C function. */
+  def installDispatcher(
+      proxy: WlProxy,
+      marker: Address,
+      userData: Address | Null,
+  ): Int
 }
 
 export Platform.*

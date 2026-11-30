@@ -4,12 +4,14 @@ import wayland4s.Message
 import wayland4s.ProtocolInterface
 
 import java.nio.charset.StandardCharsets.UTF_8
+import scala.scalanative.libc.stdlib
 import scala.scalanative.posix.errno.EAGAIN
 import scala.scalanative.posix.errno.EWOULDBLOCK
 import scala.scalanative.posix.errno.errno
 import scala.scalanative.unsafe.*
 import scala.scalanative.unsigned.*
 
+import wayland.aliases.wl_dispatcher_func_t
 import wayland.functions as wl
 import wayland.structs.wl_display
 import wayland.structs.wl_interface
@@ -17,11 +19,12 @@ import wayland.structs.wl_message
 import wayland.unions.wl_argument
 
 private[internal] object Platform extends PlatformAPI {
+  opaque type Address <: AnyRef = Ptr[?]
   opaque type CString <: AnyRef = Ptr[CChar]
   opaque type WlInterface <: AnyRef = Ptr[wl_interface]
   opaque type WlMessage <: AnyRef = Ptr[wl_message]
   opaque type WlArgumentArray <: AnyRef = Ptr[wl_argument]
-  opaque type WlProxy <: AnyRef = Ptr[?]
+  opaque type WlProxy <: Address = Ptr[?]
   opaque type WlDisplay <: WlProxy = Ptr[wl_display]
 
   def wl_display_connect(name: CString | Null): Either[Int, WlDisplay] = {
@@ -100,6 +103,16 @@ private[internal] object Platform extends PlatformAPI {
     def setFd(index: Int, value: Int): Unit = args(index).h = value
   }
 
+  def allocateDispatcherMarker(): (Address, () => Unit) = {
+    val marker = stdlib.malloc(1.toUSize)
+    if (marker == null) throw new OutOfMemoryError()
+    (marker, () => stdlib.free(marker))
+  }
+
+  def fromAddress(address: Long): Address | Null =
+    address.toPtr[Byte]
+  def addressOf(p: Address | Null): Long = if (p == null) 0L else p.toLong
+
   def wl_display_flush(display: WlDisplay): Either[Int, Int] = {
     val result = wl.wl_display_flush(display)
     if (result < 0) Left(errno) else Right(result)
@@ -132,4 +145,22 @@ private[internal] object Platform extends PlatformAPI {
 
   def isWouldBlock(errno: Int): Boolean =
     errno == EAGAIN || errno == EWOULDBLOCK
+
+  private val dispatcherEntry = wl_dispatcher_func_t(
+    CFuncPtr5.fromScalaFunction((marker, target, opcode, message, args) =>
+      Dispatcher.dispatch(marker, target, opcode.toInt, message, args)
+    )
+  )
+
+  def installDispatcher(
+      proxy: WlProxy,
+      marker: Address,
+      userData: Address | Null,
+  ): Int =
+    wl.wl_proxy_add_dispatcher(
+      cast(proxy),
+      dispatcherEntry,
+      cast(marker),
+      cast(userData),
+    )
 }

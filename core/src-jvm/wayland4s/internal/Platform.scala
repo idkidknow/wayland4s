@@ -8,11 +8,12 @@ import java.lang.invoke.MethodHandle
 import scala.util.Using
 
 private[internal] object Platform extends PlatformAPI {
+  opaque type Address <: AnyRef = MemorySegment
   opaque type CString <: AnyRef = MemorySegment
   opaque type WlInterface <: AnyRef = MemorySegment
   opaque type WlMessage <: AnyRef = MemorySegment
   opaque type WlArgumentArray <: AnyRef = MemorySegment
-  opaque type WlProxy <: AnyRef = MemorySegment
+  opaque type WlProxy <: Address = MemorySegment
   opaque type WlDisplay <: WlProxy = MemorySegment
 
   private def capturing(
@@ -111,12 +112,27 @@ private[internal] object Platform extends PlatformAPI {
   private def nullable(p: MemorySegment): MemorySegment | Null =
     if (p.address() == 0) null else p
 
+  def allocateDispatcherMarker(): (Address, () => Unit) = {
+    val arena = Arena.ofShared()
+    (arena.allocate(1), () => arena.close())
+  }
+
+  def fromAddress(address: Long): Address | Null =
+    if (address == 0) null else MemorySegment.ofAddress(address)
+  def addressOf(p: Address | Null): Long = if (p == null) 0L else p.address()
+
   private lazy val wl_display_flush_handle = capturing(
     WaylandClient.wl_display_flush$address(),
     WaylandClient.wl_display_flush$descriptor(),
   )
-  def wl_display_flush(display: WlDisplay): Either[Int, Int] = {
-    val result = wl_display_flush_handle.invokeExact(Errno.buffer, display): Int
+  def wl_display_flush(display: WlDisplay): Either[Int, Int] =
+    displayCall(wl_display_flush_handle, display)
+
+  private def displayCall(
+      handle: MethodHandle,
+      display: WlDisplay,
+  ): Either[Int, Int] = {
+    val result = handle.invokeExact(Errno.buffer, display): Int
     if (result < 0) Left(Errno.value) else Right(result)
   }
 
@@ -154,4 +170,22 @@ private[internal] object Platform extends PlatformAPI {
 
   def isWouldBlock(errno: Int): Boolean =
     errno == WaylandClient.EAGAIN() || errno == WaylandClient.EWOULDBLOCK()
+
+  private lazy val dispatcherEntry = wl_dispatcher_func_t.allocate(
+    (marker, target, opcode, message, args) =>
+      Dispatcher.dispatch(marker, target, opcode, message, nullable(args)),
+    Arena.global(),
+  )
+
+  def installDispatcher(
+      proxy: WlProxy,
+      marker: Address,
+      userData: Address | Null,
+  ): Int =
+    WaylandClient.wl_proxy_add_dispatcher(
+      proxy,
+      dispatcherEntry,
+      marker,
+      cPointer(userData),
+    )
 }

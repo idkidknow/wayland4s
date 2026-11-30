@@ -1,0 +1,18 @@
+--include-struct wl_interface
+--include-struct wl_message
+--include-union wl_argument
+--include-typedef wl_dispatcher_func_t
+
+--include-function wl_display_connect
+--include-function wl_display_disconnect
+--include-function wl_display_flush
+
+--include-function wl_proxy_get_id
+--include-function wl_proxy_get_version
+--include-function wl_proxy_add_dispatcher
+--include-function wl_proxy_destroy
+--include-function wl_proxy_marshal_array_flags
+
+--include-function close
+--include-constant EAGAIN
+--include-constant EWOULDBLOCK
