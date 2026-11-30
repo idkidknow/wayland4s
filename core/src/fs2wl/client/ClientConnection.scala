@@ -74,6 +74,37 @@ final class ClientConnection[F[_]] private (
         arguments <- args.toVector.traverse(resolveArg)
       } yield (receiver, arguments)
 
+    def retire(p: Live[?]): Unit = {
+      knownProxies -= p.handle
+      ()
+    }
+
+    private def writeArguments(
+        memory: internal.Allocator,
+        args: Vector[Arg],
+    ): internal.Arguments | Null = {
+      import internal.*
+      if (args.isEmpty) return null
+      val array = memory.allocateArguments(args.size)
+      for ((arg, i) <- args.iterator.zipWithIndex) {
+        arg match {
+          case Arg.SInt(bits) => array.setInt(i, bits)
+          case Arg.UInt(bits) => array.setInt(i, bits)
+          case Arg.Fixed(bits) => array.setInt(i, bits)
+          case Arg.Fd(fd) => array.setFd(i, fd)
+          case Arg.NewId => array.setObject(i, null)
+          case Arg.Obj(p) => array.setObject(i, p.map(_.ptr).orNull)
+          case Arg.Str(s) =>
+            require(
+              !s.exists(_.contains('\u0000')),
+              "embedded NUL in Wayland string",
+            )
+            array.setString(i, memory.utf8(s.orNull))
+        }
+      }
+      array
+    }
+
     def marshal(
         target: Live[?],
         opcode: Int,
@@ -88,7 +119,26 @@ final class ClientConnection[F[_]] private (
         targetVersion == 0 || targetVersion >= msg.since,
         s"${target.handle.interface.name}.${msg.name} requires version ${msg.since}",
       )
-      ???
+      val descriptor = child.map(_.native).orNull
+      internal.withMemory { mem =>
+        val array = writeArguments(mem, args)
+        val result = internal.wl_proxy_marshal_array_flags(
+          ptr,
+          opcode,
+          descriptor,
+          version.getOrElse(targetVersion),
+          if (msg.destructor) internal.WL_MARSHAL_FLAG_DESTROY else 0,
+          array,
+        )
+        if (msg.destructor) retire(target)
+        result.fold(
+          errno =>
+            throw new IOException(
+              s"${target.handle.interface.name}.${msg.name} failed (errno=$errno)"
+            ),
+          identity,
+        )
+      }
     }
   }
 
@@ -123,8 +173,7 @@ final class ClientConnection[F[_]] private (
         require(p ne display, "the connection owns wl_display")
         scope.resolve(p).map { live =>
           internal.wl_proxy_destroy(live.ptr)
-          knownProxies -= live.handle
-          ()
+          scope.retire(live)
         }
       }.rethrow
     }

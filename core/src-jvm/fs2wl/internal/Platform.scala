@@ -4,19 +4,29 @@ import fs2wl.Message
 import fs2wl.ProtocolInterface
 
 import java.lang.foreign.*
+import java.lang.invoke.MethodHandle
 import scala.util.Using
 
 private[internal] object Platform extends PlatformAPI {
   opaque type Proxy <: AnyRef = MemorySegment
   opaque type ClientDisplay <: Proxy = MemorySegment
 
-  private lazy val wl_display_connect_handle = Linker
-    .nativeLinker()
-    .downcallHandle(
-      wayland_client_core_h.wl_display_connect$address(),
-      wayland_client_core_h.wl_display_connect$descriptor(),
-      Linker.Option.captureCallState("errno"),
-    )
+  private def capturing(
+      address: MemorySegment,
+      descriptor: FunctionDescriptor,
+  ): MethodHandle =
+    Linker
+      .nativeLinker()
+      .downcallHandle(
+        address,
+        descriptor,
+        Linker.Option.captureCallState("errno"),
+      )
+
+  private lazy val wl_display_connect_handle = capturing(
+    wayland_client_core_h.wl_display_connect$address(),
+    wayland_client_core_h.wl_display_connect$descriptor(),
+  )
 
   private def wl_display_connect_invoke(
       name: MemorySegment
@@ -80,10 +90,66 @@ private[internal] object Platform extends PlatformAPI {
     ptr
   }
 
+  opaque type Pointer[A] <: AnyRef = MemorySegment
+  type Argument = wl_argument
+  opaque type Allocator <: AnyRef = Arena
+
+  def withMemory[A](use: Allocator => A): A =
+    Using.resource(Arena.ofConfined())(use)
+
+  extension (arena: Allocator) {
+    def allocateArguments(count: Int): Arguments =
+      wl_argument.allocateArray(count, arena)
+    def utf8(value: String | Null): CString | Null =
+      if (value == null) null else arena.allocateFrom(value)
+  }
+
+  extension (args: Arguments) {
+    def setInt(index: Int, value: Int): Unit =
+      wl_argument.i(wl_argument.asSlice(args, index), value)
+    def setString(index: Int, value: CString | Null): Unit =
+      wl_argument.s(wl_argument.asSlice(args, index), cPointer(value))
+    def setObject(index: Int, value: Proxy | Null): Unit =
+      wl_argument.o(wl_argument.asSlice(args, index), cPointer(value))
+    def setFd(index: Int, value: Int): Unit =
+      wl_argument.h(wl_argument.asSlice(args, index), value)
+  }
+
+  private def cPointer(p: MemorySegment | Null): MemorySegment =
+    if (p == null) MemorySegment.NULL else p
+
+  private def nullable(p: MemorySegment): MemorySegment | Null =
+    if (p.address() == 0) null else p
+
   def wl_proxy_get_id(proxy: Proxy): Int =
     wayland_client_core_h.wl_proxy_get_id(proxy)
   def wl_proxy_get_version(proxy: Proxy): Int =
     wayland_client_core_h.wl_proxy_get_version(proxy)
   def wl_proxy_destroy(proxy: Proxy): Unit =
     wayland_client_core_h.wl_proxy_destroy(proxy)
+
+  private lazy val wl_proxy_marshal_array_flags_handle = capturing(
+    wayland_client_core_h.wl_proxy_marshal_array_flags$address(),
+    wayland_client_core_h.wl_proxy_marshal_array_flags$descriptor(),
+  )
+  def wl_proxy_marshal_array_flags(
+      proxy: Proxy,
+      opcode: Int,
+      interface: Interface | Null,
+      version: Int,
+      flags: Int,
+      args: Arguments | Null,
+  ): Either[Int, Proxy | Null] = {
+    val result = wl_proxy_marshal_array_flags_handle.invokeExact(
+      Errno.buffer,
+      proxy,
+      opcode,
+      cPointer(interface),
+      version,
+      flags,
+      cPointer(args),
+    ): MemorySegment
+    if (result.address() == 0 && interface != null) Left(Errno.value)
+    else Right(nullable(result))
+  }
 }

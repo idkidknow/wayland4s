@@ -6,11 +6,13 @@ import fs2wl.ProtocolInterface
 import java.nio.charset.StandardCharsets.UTF_8
 import scala.scalanative.posix.errno.errno
 import scala.scalanative.unsafe.*
+import scala.scalanative.unsigned.*
 
 import wayland.functions as wl
 import wayland.structs.wl_display
 import wayland.structs.wl_interface
 import wayland.structs.wl_message
+import wayland.unions.wl_argument
 
 private[internal] object Platform extends PlatformAPI {
   opaque type Proxy <: AnyRef = Ptr[?]
@@ -81,8 +83,50 @@ private[internal] object Platform extends PlatformAPI {
 
   private inline def cast[A](p: Ptr[?]): Ptr[A] = p.asInstanceOf[Ptr[A]]
 
+  opaque type Pointer[A] <: AnyRef = Ptr[A]
+  type Argument = wl_argument
+  opaque type Allocator <: AnyRef = Zone
+
+  def withMemory[A](use: Allocator => A): A =
+    Zone.acquire(use)
+
+  extension (zone: Allocator) {
+    def allocateArguments(count: Int): Arguments =
+      alloc[wl_argument](count)(using zone)
+    def utf8(value: String | Null): CString | Null =
+      toCString(value, UTF_8)(using zone)
+  }
+
+  extension (args: Arguments) {
+    def setInt(index: Int, value: Int): Unit = args(index).i = value
+    def setString(index: Int, value: CString | Null): Unit =
+      args(index).s = value
+    def setObject(index: Int, value: Proxy | Null): Unit =
+      args(index).o = cast(value)
+    def setFd(index: Int, value: Int): Unit = args(index).h = value
+  }
+
   def wl_proxy_get_id(proxy: Proxy): Int = wl.wl_proxy_get_id(cast(proxy)).toInt
   def wl_proxy_get_version(proxy: Proxy): Int =
     wl.wl_proxy_get_version(cast(proxy)).toInt
   def wl_proxy_destroy(proxy: Proxy): Unit = wl.wl_proxy_destroy(cast(proxy))
+
+  def wl_proxy_marshal_array_flags(
+      proxy: Proxy,
+      opcode: Int,
+      interface: Interface | Null,
+      version: Int,
+      flags: Int,
+      args: Arguments | Null,
+  ): Either[Int, Proxy | Null] = {
+    val result = wl.wl_proxy_marshal_array_flags(
+      cast(proxy),
+      opcode.toUInt,
+      interface,
+      version.toUInt,
+      flags.toUInt,
+      args,
+    )
+    if (result == null && interface != null) Left(errno) else Right(result)
+  }
 }
