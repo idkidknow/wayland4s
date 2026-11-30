@@ -6,7 +6,8 @@ object ClientRequests {
       target: Proxy[F, I],
       opcode: Int,
       args: RequestArg[F]*
-  ): F[Unit] = ???
+  ): F[Unit] =
+    target.connection.send(target, opcode, args)
 
   def construct[F[_], I, J](
       target: Proxy[F, I],
@@ -14,7 +15,8 @@ object ClientRequests {
       child: ClientInterface[J],
       version: Option[Int],
       args: RequestArg[F]*
-  ): F[Proxy[F, J]] = ???
+  ): F[Proxy[F, J]] =
+    target.connection.construct(target, opcode, child, version, args)
 }
 
 enum RequestArg[F[_]] {

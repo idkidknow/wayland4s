@@ -14,6 +14,7 @@ private[internal] trait PlatformAPI {
 
   def wl_proxy_get_id(proxy: Proxy): Int
   def wl_proxy_get_version(proxy: Proxy): Int
+  def wl_proxy_destroy(proxy: Proxy): Unit
 }
 
 export Platform.*

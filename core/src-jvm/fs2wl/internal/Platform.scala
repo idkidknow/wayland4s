@@ -41,4 +41,6 @@ private[internal] object Platform extends PlatformAPI {
     wayland_client_core_h.wl_proxy_get_id(proxy)
   def wl_proxy_get_version(proxy: Proxy): Int =
     wayland_client_core_h.wl_proxy_get_version(proxy)
+  def wl_proxy_destroy(proxy: Proxy): Unit =
+    wayland_client_core_h.wl_proxy_destroy(proxy)
 }

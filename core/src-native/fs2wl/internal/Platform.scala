@@ -35,4 +35,5 @@ private[internal] object Platform extends PlatformAPI {
   def wl_proxy_get_id(proxy: Proxy): Int = wl.wl_proxy_get_id(cast(proxy)).toInt
   def wl_proxy_get_version(proxy: Proxy): Int =
     wl.wl_proxy_get_version(cast(proxy)).toInt
+  def wl_proxy_destroy(proxy: Proxy): Unit = wl.wl_proxy_destroy(cast(proxy))
 }
