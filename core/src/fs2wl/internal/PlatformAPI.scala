@@ -1,6 +1,13 @@
 package fs2wl.internal
 
+import fs2wl.ProtocolInterface
+
 private[internal] trait PlatformAPI {
+
+  /** `struct wl_interface *` */
+  type Interface <: AnyRef
+
+  def buildInterface(interface: ProtocolInterface): Interface
 
   /** `struct wl_proxy *` */
   type Proxy <: AnyRef

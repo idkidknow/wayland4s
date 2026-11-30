@@ -1,6 +1,9 @@
 package fs2wl
 
 trait ProtocolInterface {
+  private[fs2wl] final lazy val native: internal.Interface =
+    internal.buildInterface(this)
+
   def name: String
   def version: Int
   def requests: Vector[Message]
@@ -21,4 +24,33 @@ final case class Message(
     args: Vector[ArgType],
     since: Int = 1,
     destructor: Boolean = false,
-)
+) {
+  private[fs2wl] def wireSignature
+      : (String, Vector[Option[ProtocolInterface]]) = {
+    val signature = new StringBuilder
+    if (since > 1) signature.append(since)
+    val types = Vector.newBuilder[Option[ProtocolInterface]]
+
+    def slot(code: String, target: Option[ProtocolInterface] = None): Unit = {
+      signature.append(code)
+      types += target
+    }
+
+    args.foreach {
+      case ArgType.SInt => slot("i")
+      case ArgType.UInt => slot("u")
+      case ArgType.Fixed => slot("f")
+      case ArgType.Fd => slot("h")
+      case ArgType.Str(nullable) => slot(if (nullable) "?s" else "s")
+      case ArgType.Arr(nullable) => slot(if (nullable) "?a" else "a")
+      case ArgType.Obj(interface, nullable) =>
+        slot(if (nullable) "?o" else "o", interface)
+      case ArgType.NewId(interface) => slot("n", Some(interface))
+      case ArgType.DynamicNewId =>
+        slot("s")
+        slot("u")
+        slot("n")
+    }
+    (signature.result(), types.result())
+  }
+}
