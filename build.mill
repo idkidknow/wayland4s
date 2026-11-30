@@ -16,7 +16,27 @@ object core extends Module {
     )
   }
 
-  object jvm extends CommonModule
+  object jvm extends CommonModule {
+    def waylandIncludeDir = Task.Input {
+      val include =
+        os.proc("/usr/bin/env", "pkg-config", "--variable=includedir", "wayland-client")
+          .call(env = Task.env, propagateEnv = false).out.trim()
+      PathRef(os.Path(include))
+    }
+
+    def generatedSources = Task {
+      val dir = Task.dest
+      os.proc(
+        "/usr/bin/env", "jextract",
+        "--target-package", "fs2wl.internal",
+        "--library", "wayland-client",
+        "--include-dir", waylandIncludeDir().path,
+        "--output", dir,
+        "wayland-client-core.h",
+      ).call(env = Task.env, propagateEnv = false)
+      super.generatedSources() :+ PathRef(dir)
+    }
+  }
 
   object native extends CommonModule with ScalaNativeModule {
     def scalaNativeVersion = "0.5.13"
