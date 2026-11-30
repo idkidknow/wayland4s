@@ -20,18 +20,10 @@ private[internal] object Platform extends PlatformAPI {
   opaque type Proxy <: AnyRef = Ptr[?]
   opaque type ClientDisplay <: Proxy = Ptr[wl_display]
 
-  private def wl_display_connect_invoke(
-      name: CString
-  ): Either[Int, ClientDisplay] = {
+  def wl_display_connect(name: CString | Null): Either[Int, ClientDisplay] = {
     val display = wl.wl_display_connect(name)
     if (display == null) Left(errno) else Right(display)
   }
-
-  def wl_display_connect(
-      name: String | Null
-  ): Either[Int, ClientDisplay] =
-    if (name == null) wl_display_connect_invoke(null)
-    else Zone { wl_display_connect_invoke(toCString(name, UTF_8)) }
 
   def wl_display_disconnect(display: ClientDisplay): Unit =
     wl.wl_display_disconnect(display)

@@ -39,7 +39,7 @@ private[internal] trait PlatformAPI {
   type ClientDisplay <: Proxy
 
   /** Return the connected display, or the errno from the failed call. */
-  def wl_display_connect(name: String | Null): Either[Int, ClientDisplay]
+  def wl_display_connect(name: CString | Null): Either[Int, ClientDisplay]
   def wl_display_disconnect(display: ClientDisplay): Unit
   def wl_display_flush(display: ClientDisplay): Either[Int, Int]
 

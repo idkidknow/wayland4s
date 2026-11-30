@@ -45,14 +45,20 @@ final class ClientConnection[F[_]] private (
 
     def resolve[I](p: Proxy[F, I]): Either[RuntimeException, Live[I]] =
       if (p.connection ne ClientConnection.this)
-        Left(new IllegalArgumentException(
-          "Wayland objects belong to different connections"
-        ))
+        Left(
+          new IllegalArgumentException(
+            "Wayland objects belong to different connections"
+          )
+        )
       else
         knownProxies.get(p) match {
           case Some(ptr) => Right(new Live(p, ptr))
           case None =>
-            Left(new IllegalStateException(s"${p.interface.name} has been destroyed"))
+            Left(
+              new IllegalStateException(
+                s"${p.interface.name} has been destroyed"
+              )
+            )
         }
 
     private def resolveArg(arg: RequestArg[F]): Either[RuntimeException, Arg] =
@@ -207,7 +213,8 @@ final class ClientConnection[F[_]] private (
           version.forall(v => v > 0 && v <= child.version),
           s"invalid bind version for ${child.name}",
         )
-        val ptr = scope.marshal(receiver, opcode, Some(child), version, arguments)
+        val ptr =
+          scope.marshal(receiver, opcode, Some(child), version, arguments)
         adopt(ptr.nn, child)
       }
     }.rethrow
@@ -236,20 +243,26 @@ final class ClientConnection[F[_]] private (
 }
 
 object ClientConnection {
+  import internal.utf8
+
   def connect[F[_]: Async](
       name: Option[String] = None
   ): Resource[F, ClientConnection[F]] =
     Resource.eval(Mutex[F]).flatMap { mutex =>
       Resource.make(Async[F].blocking {
-        internal
-          .wl_display_connect(name.orNull)
-          .fold(
-            errno =>
-              throw new IOException(
-                s"wl_display_connect failed (errno=$errno)"
-              ),
-            display => new ClientConnection[F](display, mutex),
-          )
+        val connected = name match {
+          case None => internal.wl_display_connect(null)
+          case Some(value) =>
+            internal
+              .withMemory(mem => internal.wl_display_connect(mem.utf8(value)))
+        }
+        connected.fold(
+          errno =>
+            throw new IOException(
+              s"wl_display_connect failed (errno=$errno)"
+            ),
+          display => new ClientConnection[F](display, mutex),
+        )
       })(_.disconnect)
     }
 

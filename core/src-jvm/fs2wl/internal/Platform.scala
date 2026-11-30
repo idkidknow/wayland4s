@@ -28,23 +28,13 @@ private[internal] object Platform extends PlatformAPI {
     wayland_client_core_h.wl_display_connect$descriptor(),
   )
 
-  private def wl_display_connect_invoke(
-      name: MemorySegment
-  ): Either[Int, ClientDisplay] = {
+  def wl_display_connect(name: CString | Null): Either[Int, ClientDisplay] = {
     val display =
-      wl_display_connect_handle.invokeExact(Errno.buffer, name): MemorySegment
+      wl_display_connect_handle.invokeExact(
+        Errno.buffer,
+        cPointer(name),
+      ): MemorySegment
     if (display.address() == 0) Left(Errno.value) else Right(display)
-  }
-
-  def wl_display_connect(
-      name: String | Null
-  ): Either[Int, ClientDisplay] = {
-    if (name == null) wl_display_connect_invoke(MemorySegment.NULL)
-    else {
-      Using(Arena.ofConfined()) { arena =>
-        wl_display_connect_invoke(arena.allocateFrom(name))
-      }.get
-    }
   }
 
   def wl_display_disconnect(display: ClientDisplay): Unit =
