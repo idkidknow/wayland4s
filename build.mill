@@ -84,3 +84,18 @@ object core extends Module {
     }
   }
 }
+
+object example extends Module {
+  trait ExampleModule extends core.CommonModule {
+    def mainClass = Some("fs2wl.example.Examples")
+  }
+  object jvm extends ExampleModule {
+    def moduleDeps = Seq(core.jvm)
+    def forkArgs = Seq("--enable-native-access=ALL-UNNAMED")
+  }
+  object native extends ExampleModule with ScalaNativeModule {
+    def moduleDeps = Seq(core.native)
+    def scalaNativeVersion = core.native.scalaNativeVersion()
+    def nativeIncrementalCompilation = true
+  }
+}
