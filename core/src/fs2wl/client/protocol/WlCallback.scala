@@ -10,6 +10,6 @@ object WlCallback extends ClientInterface[WlCallback] {
   val version = 1
   lazy val requests: Vector[Message] = Vector.empty
   lazy val events: Vector[Message] = Vector(
-    Message("done", Vector(UInt))
+    Message("done", Vector(UInt), destructor = true)
   )
 }

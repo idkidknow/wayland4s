@@ -80,7 +80,16 @@ final class ClientConnection[F[_]] private (
         child: Option[ClientInterface[?]],
         version: Option[Int],
         args: Vector[Arg],
-    ): internal.Proxy | Null = ???
+    ): internal.Proxy | Null = {
+      val msg = target.handle.interface.requests(opcode)
+      val ptr = target.ptr
+      val targetVersion = internal.wl_proxy_get_version(ptr)
+      require(
+        targetVersion == 0 || targetVersion >= msg.since,
+        s"${target.handle.interface.name}.${msg.name} requires version ${msg.since}",
+      )
+      ???
+    }
   }
 
   /** Add a proxy created on this connection to `knownProxies`. */

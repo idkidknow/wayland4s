@@ -1,6 +1,11 @@
 package fs2wl.client
 
-/** Entry points used by generated request methods. */
+/** Low-level entry points for scanner-generated request methods. The caller
+ *  must supply the target interface's request opcode and its arguments in
+ *  wire order, with the types and nullability from the protocol signature.
+ *  Use `construct` for a `new_id`, passing its interface and, for a dynamic
+ *  `new_id`, the same version encoded in the arguments.
+ */
 object ClientRequests {
   def send[F[_], I](
       target: Proxy[F, I],

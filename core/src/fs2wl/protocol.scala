@@ -16,4 +16,9 @@ enum ArgType {
   case DynamicNewId
 }
 
-final case class Message(name: String, args: Vector[ArgType])
+final case class Message(
+    name: String,
+    args: Vector[ArgType],
+    since: Int = 1,
+    destructor: Boolean = false,
+)
