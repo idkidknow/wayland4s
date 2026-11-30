@@ -219,14 +219,18 @@ final class ClientConnection[F[_]] private (
     }.rethrow
   }
 
-  def tryFlush: F[TryFlushResult] = mutex.lock.surround(F.delay {
-    internal.wl_display_flush(displayPtr) match {
-      case Right(num) => TryFlushResult.Ok(num)
-      case Left(errno) if internal.isWouldBlock(errno) =>
-        TryFlushResult.WouldBlock
-      case Left(errno) => TryFlushResult.Err(errno)
-    }
-  })
+  def tryFlush: F[TryFlushResult] = locked.use { scope =>
+    F.delay {
+      scope.resolve(display).map { _ =>
+        internal.wl_display_flush(displayPtr) match {
+          case Right(num) => TryFlushResult.Ok(num)
+          case Left(errno) if internal.isWouldBlock(errno) =>
+            TryFlushResult.WouldBlock
+          case Left(errno) => TryFlushResult.Err(errno)
+        }
+      }
+    }.rethrow
+  }
 
   private def disconnect: F[Unit] = mutex.lock.surround(F.blocking {
     if (knownProxies.remove(display).isDefined) {
