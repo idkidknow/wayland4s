@@ -121,6 +121,15 @@ private[internal] object Platform extends PlatformAPI {
   private def nullable(p: MemorySegment): MemorySegment | Null =
     if (p.address() == 0) null else p
 
+  private lazy val wl_display_flush_handle = capturing(
+    wayland_client_core_h.wl_display_flush$address(),
+    wayland_client_core_h.wl_display_flush$descriptor(),
+  )
+  def wl_display_flush(display: ClientDisplay): Either[Int, Int] = {
+    val result = wl_display_flush_handle.invokeExact(Errno.buffer, display): Int
+    if (result < 0) Left(Errno.value) else Right(result)
+  }
+
   def wl_proxy_get_id(proxy: Proxy): Int =
     wayland_client_core_h.wl_proxy_get_id(proxy)
   def wl_proxy_get_version(proxy: Proxy): Int =
@@ -152,4 +161,7 @@ private[internal] object Platform extends PlatformAPI {
     if (result.address() == 0 && interface != null) Left(Errno.value)
     else Right(nullable(result))
   }
+
+  def isWouldBlock(errno: Int): Boolean =
+    errno == libc.errno_h.EAGAIN() || errno == libc.errno_h.EWOULDBLOCK()
 }

@@ -16,6 +16,8 @@ final class ClientConnection[F[_]] private (
     displayPtr: internal.ClientDisplay,
     mutex: Mutex[F],
 )(using F: Async[F]) {
+  import ClientConnection.TryFlushResult
+
   val display: Proxy[F, WlDisplay] = new Proxy(this, WlDisplay)
 
   /** A handle is live as long as it has an entry in this connection's table. */
@@ -211,6 +213,15 @@ final class ClientConnection[F[_]] private (
     }.rethrow
   }
 
+  def tryFlush: F[TryFlushResult] = mutex.lock.surround(F.delay {
+    internal.wl_display_flush(displayPtr) match {
+      case Right(num) => TryFlushResult.Ok(num)
+      case Left(errno) if internal.isWouldBlock(errno) =>
+        TryFlushResult.WouldBlock
+      case Left(errno) => TryFlushResult.Err(errno)
+    }
+  })
+
   def events: Stream[F, Incoming[F]] = ???
 
   private def disconnect: F[Unit] = mutex.lock.surround(F.blocking {
@@ -241,4 +252,10 @@ object ClientConnection {
           )
       })(_.disconnect)
     }
+
+  enum TryFlushResult {
+    case WouldBlock
+    case Err(errno: Int)
+    case Ok(n: Int)
+  }
 }

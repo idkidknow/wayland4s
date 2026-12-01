@@ -41,6 +41,7 @@ private[internal] trait PlatformAPI {
   /** Return the connected display, or the errno from the failed call. */
   def wl_display_connect(name: String | Null): Either[Int, ClientDisplay]
   def wl_display_disconnect(display: ClientDisplay): Unit
+  def wl_display_flush(display: ClientDisplay): Either[Int, Int]
 
   def wl_proxy_get_id(proxy: Proxy): Int
   def wl_proxy_get_version(proxy: Proxy): Int
@@ -56,6 +57,8 @@ private[internal] trait PlatformAPI {
       flags: Int,
       args: Arguments | Null,
   ): Either[Int, Proxy | Null]
+
+  def isWouldBlock(errno: Int): Boolean
 }
 
 export Platform.*

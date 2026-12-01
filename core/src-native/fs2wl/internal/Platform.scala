@@ -4,6 +4,8 @@ import fs2wl.Message
 import fs2wl.ProtocolInterface
 
 import java.nio.charset.StandardCharsets.UTF_8
+import scala.scalanative.posix.errno.EAGAIN
+import scala.scalanative.posix.errno.EWOULDBLOCK
 import scala.scalanative.posix.errno.errno
 import scala.scalanative.unsafe.*
 import scala.scalanative.unsigned.*
@@ -106,6 +108,11 @@ private[internal] object Platform extends PlatformAPI {
     def setFd(index: Int, value: Int): Unit = args(index).h = value
   }
 
+  def wl_display_flush(display: ClientDisplay): Either[Int, Int] = {
+    val result = wl.wl_display_flush(display)
+    if (result < 0) Left(errno) else Right(result)
+  }
+
   def wl_proxy_get_id(proxy: Proxy): Int = wl.wl_proxy_get_id(cast(proxy)).toInt
   def wl_proxy_get_version(proxy: Proxy): Int =
     wl.wl_proxy_get_version(cast(proxy)).toInt
@@ -129,4 +136,7 @@ private[internal] object Platform extends PlatformAPI {
     )
     if (result == null && interface != null) Left(errno) else Right(result)
   }
+
+  def isWouldBlock(errno: Int): Boolean =
+    errno == EAGAIN || errno == EWOULDBLOCK
 }
