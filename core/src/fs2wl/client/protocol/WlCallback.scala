@@ -2,7 +2,7 @@ package fs2wl.client.protocol
 
 import fs2wl.ArgType.*
 import fs2wl.Message
-import fs2wl.client.ClientInterface
+import fs2wl.client.*
 
 sealed trait WlCallback
 object WlCallback extends ClientInterface[WlCallback] {
@@ -12,4 +12,14 @@ object WlCallback extends ClientInterface[WlCallback] {
   lazy val events: Vector[Message] = Vector(
     Message("done", Vector(UInt), destructor = true)
   )
+
+  sealed trait Event[F[_]] extends ClientEvent[F, WlCallback]
+  object Event {
+    final case class Done[F[_]](callbackData: Int) extends Event[F]
+  }
+
+  def decode[F[_]](opcode: Int, args: EventArgs[F]): Event[F] = opcode match {
+    case 0 => Event.Done[F](args.int(0))
+    case _ => throw new IllegalArgumentException(s"unknown wl_callback event opcode $opcode")
+  }
 }
