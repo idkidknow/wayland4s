@@ -20,6 +20,9 @@ object WlCallback extends ClientInterface[WlCallback] {
 
   def decode[F[_]](opcode: Int, args: EventArgs[F]): Event[F] = opcode match {
     case 0 => Event.Done[F](args.int(0))
-    case _ => throw new IllegalArgumentException(s"unknown wl_callback event opcode $opcode")
+    case _ =>
+      throw new IllegalArgumentException(
+        s"unknown wl_callback event opcode $opcode"
+      )
   }
 }

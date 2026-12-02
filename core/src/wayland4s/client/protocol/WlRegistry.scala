@@ -18,13 +18,17 @@ object WlRegistry extends ClientInterface[WlRegistry] {
 
   sealed trait Event[F[_]] extends ClientEvent[F, WlRegistry]
   object Event {
-    final case class Global[F[_]](name: Int, interface: String, version: Int) extends Event[F]
+    final case class Global[F[_]](name: Int, interface: String, version: Int)
+        extends Event[F]
     final case class GlobalRemove[F[_]](name: Int) extends Event[F]
   }
 
   def decode[F[_]](opcode: Int, args: EventArgs[F]): Event[F] = opcode match {
     case 0 => Event.Global[F](args.int(0), args.string(1).get, args.int(2))
     case 1 => Event.GlobalRemove[F](args.int(0))
-    case _ => throw new IllegalArgumentException(s"unknown wl_registry event opcode $opcode")
+    case _ =>
+      throw new IllegalArgumentException(
+        s"unknown wl_registry event opcode $opcode"
+      )
   }
 }

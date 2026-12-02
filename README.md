@@ -1,3 +1,3 @@
 # wayland4s
 
-A libwayland bindings for FS2.
+Scala client bindings for Wayland on the JVM and Scala Native.

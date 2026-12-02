@@ -19,5 +19,7 @@ object WlDisplay extends ClientInterface[WlDisplay] {
 
   // libwayland owns the display listener and handles its events internally.
   def decode[F[_]](opcode: Int, args: EventArgs[F]): ClientEvent[F, WlDisplay] =
-    throw new IllegalStateException("wl_display events are handled by libwayland")
+    throw new IllegalStateException(
+      "wl_display events are handled by libwayland"
+    )
 }

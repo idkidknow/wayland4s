@@ -4,7 +4,6 @@ import cats.effect.Async
 import cats.effect.Resource
 import cats.effect.std.Mutex
 import cats.syntax.all.*
-import fs2.Stream
 import wayland4s.client.protocol.WlDisplay
 import wayland4s.internal
 
@@ -228,8 +227,6 @@ final class ClientConnection[F[_]] private (
       case Left(errno) => TryFlushResult.Err(errno)
     }
   })
-
-  def events: Stream[F, Incoming[F]] = ???
 
   private def disconnect: F[Unit] = mutex.lock.surround(F.blocking {
     if (knownProxies.remove(display).isDefined) {
