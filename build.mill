@@ -5,6 +5,7 @@
 
 package build
 import mill.*
+import mill.api.BuildCtx
 import mill.scalalib.*
 import mill.scalanativelib.*
 import mill.scalanativelib.api.*
@@ -58,6 +59,7 @@ object `wayland4s-core` extends Module {
         dir,
         "wayland-client-core.h",
         "errno.h",
+        "unistd.h",
       ).call(env = Task.env, propagateEnv = false)
       super.generatedSources() :+ PathRef(dir)
     }
@@ -124,16 +126,20 @@ object `wayland4s-cats` extends Module {
   }
 }
 
-object example extends Module {
+val exampleNames = BuildCtx.watchValue {
+  os.list(moduleDir / "example").filter(os.isDir(_)).map(_.last).sorted
+}
+
+object example extends Cross[ExampleModule](exampleNames)
+
+trait ExampleModule extends Cross.Module[String] {
+  override def moduleDir = super.moduleDir / crossValue
+
   object jvm extends CommonModule {
     def moduleDeps = Seq(`wayland4s-cats`.jvm)
-    def mainClass = Some("wayland4s.example.Examples")
-    def forkArgs = Seq(
-      "--enable-native-access=ALL-UNNAMED"
-    )
+    def forkArgs = Seq("--enable-native-access=ALL-UNNAMED")
   }
   object native extends CommonNativeModule {
     def moduleDeps = Seq(`wayland4s-cats`.native)
-    def mainClass = Some("wayland4s.example.Examples")
   }
 }

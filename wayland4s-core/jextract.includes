@@ -24,3 +24,4 @@
 --include-function wl_display_get_fd
 --include-function wl_display_read_events
 --include-function wl_display_cancel_read
+--include-function close

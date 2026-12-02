@@ -6,7 +6,7 @@ import cats.effect.Sync
 import cats.syntax.all.*
 import wayland4s.core.client.ClientConnection as CoreClientConnection
 import wayland4s.core.client.ClientConnection.TryFlushResult
-import wayland4s.core.client.Incoming
+import wayland4s.core.client.EventBatch
 import wayland4s.core.client.PreparedRead
 import wayland4s.core.client.Proxy
 import wayland4s.core.client.protocol.WlDisplay
@@ -20,8 +20,8 @@ final class ClientConnection[F[_]](val underlying: CoreClientConnection)(using
   val display: Proxy[WlDisplay] = underlying.display
   def tryFlush: F[TryFlushResult] =
     F.delay(underlying.tryFlush())
-  def dispatchPending: F[Vector[Incoming]] =
-    F.delay(underlying.dispatchPending())
+  def dispatchPending: Resource[F, EventBatch] =
+    Resource.fromAutoCloseable(F.delay(underlying.dispatchPending()))
 
   def prepareRead: Resource[F, Option[PreparedRead]] =
     Resource.make(F.delay(underlying.prepareRead()))(
@@ -31,17 +31,18 @@ final class ClientConnection[F[_]](val underlying: CoreClientConnection)(using
   /** Return pending events immediately, or dispatch once more after trying to
    *  read.
    */
-  def blockingDispatch(using F: Async[F]): F[Vector[Incoming]] =
-    F.uncancelable { poll =>
-      dispatchPending.flatMap { batch =>
-        if (batch.nonEmpty) F.pure(batch)
+  def blockingDispatch(using F: Async[F]): Resource[F, EventBatch] =
+    Resource.makeFull[F, EventBatch] { poll =>
+      F.delay(underlying.dispatchPending()).flatMap { batch =>
+        if (batch.events.nonEmpty) F.pure(batch)
         else
-          prepareRead.use {
-            case None => F.unit
-            case Some(r) => poll(awaitReadable(r.fd)) *> F.blocking(r.read())
-          } *> dispatchPending
+          F.delay(batch.close()) *>
+            prepareRead.use {
+              case None => F.unit
+              case Some(r) => poll(awaitReadable(r.fd)) *> F.blocking(r.read())
+            } *> F.delay(underlying.dispatchPending())
       }
-    }
+    }(batch => F.blocking(batch.close()))
 
   private def awaitReadable(fd: Int)(using F: Async[F]): F[Unit] =
     F.tailRecM(()) { _ =>

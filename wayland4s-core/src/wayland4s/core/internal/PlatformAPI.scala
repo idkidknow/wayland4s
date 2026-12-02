@@ -44,6 +44,9 @@ private[internal] trait PlatformAPI {
 
     /** Copy a borrowed wl_array into a byte array. */
     def argumentArray(index: Int): Array[Byte] | Null
+
+    /** Take the received descriptor. */
+    def argumentFd(index: Int): Int
   }
 
   type Allocator <: AnyRef
@@ -55,6 +58,8 @@ private[internal] trait PlatformAPI {
   /** Allocations are scoped to this call and its thread. */
   def withMemory[A](use: Allocator => A): A
 
+  def closeFd(fd: Int): Unit
+
   /** A unique implementation pointer for a connection and the action that frees
    *  it.
    */
@@ -62,6 +67,8 @@ private[internal] trait PlatformAPI {
 
   def fromAddress(address: Long): Address | Null
   def addressOf(p: Address | Null): Long
+
+  def messageSignature(message: WlMessage): String
 
   /** Return the connected display, or the errno from the failed call. */
   def wlDisplayConnect(name: CString | Null): Either[Int, WlDisplay]

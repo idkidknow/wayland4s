@@ -104,6 +104,7 @@ private[internal] object Platform extends PlatformAPI {
     def setFd(index: Int, value: Int): Unit = args(index).h = value
 
     def argumentInt(i: Int): Int = args(i).i
+    def argumentFd(i: Int): Int = args(i).h
     def argumentString(i: Int): String | Null =
       fromCString(args(i).s, UTF_8)
     def argumentArray(i: Int): Array[Byte] | Null = {
@@ -117,6 +118,10 @@ private[internal] object Platform extends PlatformAPI {
     }
   }
 
+  def closeFd(fd: Int): Unit = {
+    scala.scalanative.posix.unistd.close(fd)
+  }
+
   def allocateDispatcherMarker(): (Address, () => Unit) = {
     val marker = stdlib.malloc(1.toUSize)
     if (marker == null) throw new OutOfMemoryError()
@@ -127,6 +132,8 @@ private[internal] object Platform extends PlatformAPI {
     address.toPtr[Byte]
   def addressOf(p: Address | Null): Long = if (p == null) 0L else p.toLong
 
+  def messageSignature(message: WlMessage): String =
+    fromCString((!message).signature, UTF_8)
   def wlDisplayFlush(display: WlDisplay): Either[Int, Int] = {
     val result = wl.wl_display_flush(display)
     if (result < 0) Left(errno) else Right(result)

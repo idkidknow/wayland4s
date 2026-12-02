@@ -97,6 +97,8 @@ private[internal] object Platform extends PlatformAPI {
 
     def argumentInt(i: Int): Int =
       wl_argument.i(wl_argument.asSlice(args, i))
+    def argumentFd(i: Int): Int =
+      wl_argument.h(wl_argument.asSlice(args, i))
     def argumentString(i: Int): String | Null = {
       val value = wl_argument.s(wl_argument.asSlice(args, i))
       if (value.address() == 0) null else value.getString(0)
@@ -118,6 +120,8 @@ private[internal] object Platform extends PlatformAPI {
   private def nullable(p: MemorySegment): MemorySegment | Null =
     if (p.address() == 0) null else p
 
+  def closeFd(fd: Int): Unit = { c.close(fd); () }
+
   def allocateDispatcherMarker(): (Address, () => Unit) = {
     val arena = Arena.ofShared()
     (arena.allocate(1), () => arena.close())
@@ -127,6 +131,8 @@ private[internal] object Platform extends PlatformAPI {
     if (address == 0) null else MemorySegment.ofAddress(address)
   def addressOf(p: Address | Null): Long = if (p == null) 0L else p.address()
 
+  def messageSignature(message: WlMessage): String =
+    wl_message.signature(message).getString(0)
   private lazy val wl_display_flush_handle = capturing(
     c.wl_display_flush$address(),
     c.wl_display_flush$descriptor(),

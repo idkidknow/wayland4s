@@ -11,13 +11,14 @@ final class ClientConnection private (
     displayPtr: internal.WlDisplay,
     dispatcher: internal.Dispatcher,
 ) extends AutoCloseable {
-  // libwayland invokes this callback during dispatch while the connection lock is held.
-  dispatcher.onEvent { (target, opcode, _, args) =>
+  // libwayland invokes this callback under the connection lock.
+  dispatcher.onEvent { (target, opcode, message, args) =>
     try {
-      recover(target).foreach { p =>
-        val event = p.interface.decode(opcode, new EventArgsReader(args))
-        pending += Incoming.From(p, event)
-      }
+      Queued.receive(internal.messageSignature(message), args) { reader =>
+        recover(target).map(p =>
+          Incoming.From(p, p.interface.decode(opcode, reader))
+        )
+      }(entry => pending :+= entry)
     } catch {
       case NonFatal(t) =>
         if (dispatchFailure.isEmpty) dispatchFailure = Some(t)
@@ -36,8 +37,13 @@ final class ClientConnection private (
     mutable.LongMap(display.token -> ProxyEntry(display, displayPtr))
   private var lastToken: Long = display.token
 
-  private val pending = Vector.newBuilder[Incoming]
+  private var pending = Vector.empty[Queued]
   private var dispatchFailure: Option[Throwable] = None
+
+  private def discardPending(): Unit = {
+    pending.foreach(_.release())
+    pending = Vector.empty
+  }
 
   /** The caller must hold the connection lock. */
   private def resolve(p: Proxy[?]): ProxyEntry = {
@@ -212,15 +218,19 @@ final class ClientConnection private (
 
   /** Dispatch the default queue and take all events decoded by its callbacks.
    */
-  def dispatchPending(): Vector[Incoming] = synchronized {
+  def dispatchPending(): EventBatch = synchronized {
     resolve(display)
     try {
       internal.wlDisplayDispatchPending(displayPtr).left.foreach { errno =>
         throw new IOException(s"Wayland dispatch failed (errno=$errno)")
       }
       dispatchFailure.foreach(throw _)
-      pending.result()
-    } finally pending.clear()
+      val batch = new EventBatch(pending)
+      pending = Vector.empty
+      batch
+    } catch {
+      case NonFatal(error) => discardPending(); throw error
+    }
   }
 
   // Includes readers blocked in wl_display_read_events waiting for their peers.
@@ -245,7 +255,7 @@ final class ClientConnection private (
     )
     if (knownProxies.remove(display.token).isDefined) {
       try {
-        pending.clear()
+        discardPending()
         knownProxies.valuesIterator.foreach(entry =>
           internal.wlProxyDestroy(entry.ptr)
         )
