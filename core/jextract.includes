@@ -1,5 +1,6 @@
 --include-struct wl_interface
 --include-struct wl_message
+--include-struct wl_array
 --include-union wl_argument
 --include-typedef wl_dispatcher_func_t
 

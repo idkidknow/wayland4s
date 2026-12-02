@@ -5,6 +5,7 @@ import wayland4s.ProtocolInterface
 
 import java.nio.charset.StandardCharsets.UTF_8
 import scala.scalanative.libc.stdlib
+import scala.scalanative.libc.string.memcpy
 import scala.scalanative.posix.errno.EAGAIN
 import scala.scalanative.posix.errno.EWOULDBLOCK
 import scala.scalanative.posix.errno.errno
@@ -116,6 +117,16 @@ private[internal] object Platform extends PlatformAPI {
   def argumentInt(args: WlArgumentArray, i: Int): Int = args(i).i
   def argumentString(args: WlArgumentArray, i: Int): String | Null =
     fromCString(args(i).s, UTF_8)
+  def argumentArray(args: WlArgumentArray, i: Int): Array[Byte] | Null = {
+    val a = args(i).a
+    if (a == null) null
+    else {
+      val bytes = new Array[Byte](Math.toIntExact((!a).size.toLong))
+      if (bytes.nonEmpty) memcpy(bytes.at(0), (!a).data, bytes.length.toUSize)
+      bytes
+    }
+  }
+
   def wl_display_flush(display: WlDisplay): Either[Int, Int] = {
     val result = wl.wl_display_flush(display)
     if (result < 0) Left(errno) else Right(result)

@@ -9,4 +9,6 @@ private[client] final class EventReader[F[_]](
   def string(i: Int): Option[String] = Option(
     internal.argumentString(args.nn, i)
   )
+  def array(i: Int): Option[IArray[Byte]] =
+    Option(internal.argumentArray(args.nn, i)).map(IArray.unsafeFromArray)
 }

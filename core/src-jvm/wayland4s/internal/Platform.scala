@@ -127,6 +127,16 @@ private[internal] object Platform extends PlatformAPI {
     val value = wl_argument.s(wl_argument.asSlice(args, i))
     if (value.address() == 0) null else value.getString(0)
   }
+  def argumentArray(args: WlArgumentArray, i: Int): Array[Byte] | Null = {
+    val a = wl_argument.a(wl_argument.asSlice(args, i))
+    if (a.address() == 0) null
+    else {
+      val size = Math.toIntExact(wl_array.size(a))
+      if (size == 0) Array.emptyByteArray
+      else wl_array.data(a).asSlice(0, size).toArray(ValueLayout.JAVA_BYTE)
+    }
+  }
+
   private lazy val wl_display_flush_handle = capturing(
     WaylandClient.wl_display_flush$address(),
     WaylandClient.wl_display_flush$descriptor(),

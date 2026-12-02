@@ -37,6 +37,9 @@ private[internal] trait PlatformAPI {
   def argumentInt(args: WlArgumentArray, i: Int): Int
   def argumentString(args: WlArgumentArray, i: Int): String | Null
 
+  /** Copies the bytes and transfers ownership of the array to the caller. */
+  def argumentArray(args: WlArgumentArray, i: Int): Array[Byte] | Null
+
   type Allocator <: AnyRef
   extension (memory: Allocator) {
     def allocateWlArgumentArray(count: Int): WlArgumentArray
