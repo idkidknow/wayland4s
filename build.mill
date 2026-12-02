@@ -33,31 +33,15 @@ object core extends Module {
   }
 
   object jvm extends CommonModule {
-    def errnoBindings = Task {
-      val dir = Task.dest
-      os.proc(
-        "/usr/bin/env",
-        "jextract",
-        "--target-package",
-        "fs2wl.internal.libc",
-        "--include-constant",
-        "EAGAIN",
-        "--include-constant",
-        "EWOULDBLOCK",
-        "--output",
-        dir,
-        "errno.h",
-      ).call(env = Task.env, propagateEnv = false)
-      PathRef(dir)
-    }
-
-    def waylandClientCoreBindings = Task {
+    def generatedSources = Task {
       val dir = Task.dest
       os.proc(
         "/usr/bin/env",
         "jextract",
         "--target-package",
         "fs2wl.internal",
+        "--header-class-name",
+        "WaylandClient",
         "--library",
         "wayland-client",
         "--include-dir",
@@ -65,12 +49,10 @@ object core extends Module {
         "--output",
         dir,
         "wayland-client-core.h",
+        "errno.h",
+        "time.h",
       ).call(env = Task.env, propagateEnv = false)
-      PathRef(dir)
-    }
-
-    def generatedSources = Task {
-      super.generatedSources() ++ Seq(waylandClientCoreBindings(), errnoBindings())
+      super.generatedSources() :+ PathRef(dir)
     }
   }
 

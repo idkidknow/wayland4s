@@ -24,8 +24,8 @@ private[internal] object Platform extends PlatformAPI {
       )
 
   private lazy val wl_display_connect_handle = capturing(
-    wayland_client_core_h.wl_display_connect$address(),
-    wayland_client_core_h.wl_display_connect$descriptor(),
+    WaylandClient.wl_display_connect$address(),
+    WaylandClient.wl_display_connect$descriptor(),
   )
 
   def wl_display_connect(name: CString | Null): Either[Int, ClientDisplay] = {
@@ -38,7 +38,7 @@ private[internal] object Platform extends PlatformAPI {
   }
 
   def wl_display_disconnect(display: ClientDisplay): Unit =
-    wayland_client_core_h.wl_display_disconnect(display)
+    WaylandClient.wl_display_disconnect(display)
 
   opaque type Interface <: AnyRef = MemorySegment
 
@@ -112,8 +112,8 @@ private[internal] object Platform extends PlatformAPI {
     if (p.address() == 0) null else p
 
   private lazy val wl_display_flush_handle = capturing(
-    wayland_client_core_h.wl_display_flush$address(),
-    wayland_client_core_h.wl_display_flush$descriptor(),
+    WaylandClient.wl_display_flush$address(),
+    WaylandClient.wl_display_flush$descriptor(),
   )
   def wl_display_flush(display: ClientDisplay): Either[Int, Int] = {
     val result = wl_display_flush_handle.invokeExact(Errno.buffer, display): Int
@@ -121,15 +121,15 @@ private[internal] object Platform extends PlatformAPI {
   }
 
   def wl_proxy_get_id(proxy: Proxy): Int =
-    wayland_client_core_h.wl_proxy_get_id(proxy)
+    WaylandClient.wl_proxy_get_id(proxy)
   def wl_proxy_get_version(proxy: Proxy): Int =
-    wayland_client_core_h.wl_proxy_get_version(proxy)
+    WaylandClient.wl_proxy_get_version(proxy)
   def wl_proxy_destroy(proxy: Proxy): Unit =
-    wayland_client_core_h.wl_proxy_destroy(proxy)
+    WaylandClient.wl_proxy_destroy(proxy)
 
   private lazy val wl_proxy_marshal_array_flags_handle = capturing(
-    wayland_client_core_h.wl_proxy_marshal_array_flags$address(),
-    wayland_client_core_h.wl_proxy_marshal_array_flags$descriptor(),
+    WaylandClient.wl_proxy_marshal_array_flags$address(),
+    WaylandClient.wl_proxy_marshal_array_flags$descriptor(),
   )
   def wl_proxy_marshal_array_flags(
       proxy: Proxy,
@@ -153,5 +153,5 @@ private[internal] object Platform extends PlatformAPI {
   }
 
   def isWouldBlock(errno: Int): Boolean =
-    errno == libc.errno_h.EAGAIN() || errno == libc.errno_h.EWOULDBLOCK()
+    errno == WaylandClient.EAGAIN() || errno == WaylandClient.EWOULDBLOCK()
 }
