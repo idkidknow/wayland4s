@@ -1,11 +1,11 @@
-package fs2wl.example
+package wayland4s.example
 
 import cats.effect.ExitCode
 import cats.effect.IO
 import cats.effect.IOApp
 import cats.effect.Resource
-import fs2wl.client.*
-import fs2wl.client.protocol.*
+import wayland4s.client.*
+import wayland4s.client.protocol.*
 
 import java.io.IOException
 import scala.concurrent.duration.*

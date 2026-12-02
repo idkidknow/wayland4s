@@ -1,4 +1,4 @@
-package fs2wl.client
+package wayland4s.client
 
 final class Proxy[F[_], I] private[client] (
     private[client] val connection: ClientConnection[F],

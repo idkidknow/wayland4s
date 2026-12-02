@@ -1,4 +1,4 @@
-package fs2wl.client
+package wayland4s.client
 
 /** Read callback arguments. */
 trait EventArgs[F[_]] {

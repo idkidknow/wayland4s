@@ -1,4 +1,4 @@
-package fs2wl.client
+package wayland4s.client
 
 /** Low-level entry points for scanner-generated request methods. The caller
  *  must supply the target interface's request opcode and its arguments in

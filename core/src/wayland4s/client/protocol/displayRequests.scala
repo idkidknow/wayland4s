@@ -1,6 +1,6 @@
-package fs2wl.client.protocol
+package wayland4s.client.protocol
 
-import fs2wl.client.*
+import wayland4s.client.*
 
 extension [F[_]](display: Proxy[F, WlDisplay])
   def getRegistry: F[Proxy[F, WlRegistry]] =

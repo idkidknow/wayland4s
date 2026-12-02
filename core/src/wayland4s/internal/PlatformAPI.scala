@@ -1,6 +1,6 @@
-package fs2wl.internal
+package wayland4s.internal
 
-import fs2wl.ProtocolInterface
+import wayland4s.ProtocolInterface
 
 private[internal] trait PlatformAPI {
 

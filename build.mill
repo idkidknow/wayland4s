@@ -39,7 +39,7 @@ object core extends Module {
         "/usr/bin/env",
         "jextract",
         "--target-package",
-        "fs2wl.internal",
+        "wayland4s.internal",
         "--header-class-name",
         "WaylandClient",
         "--library",
@@ -68,7 +68,7 @@ object core extends Module {
         "/usr/bin/env",
         "sn-bindgen",
         "--package",
-        "fs2wl.internal.wayland",
+        "wayland4s.internal.wayland",
         "--link-name",
         "wayland-client",
         "--header",
@@ -91,7 +91,7 @@ object core extends Module {
 
 object example extends Module {
   trait ExampleModule extends core.CommonModule {
-    def mainClass = Some("fs2wl.example.Examples")
+    def mainClass = Some("wayland4s.example.Examples")
   }
   object jvm extends ExampleModule {
     def moduleDeps = Seq(core.jvm)

@@ -1,8 +1,8 @@
-package fs2wl.client.protocol
+package wayland4s.client.protocol
 
-import fs2wl.ArgType.*
-import fs2wl.Message
-import fs2wl.client.*
+import wayland4s.ArgType.*
+import wayland4s.Message
+import wayland4s.client.*
 
 sealed trait WlRegistry
 object WlRegistry extends ClientInterface[WlRegistry] {

@@ -1,4 +1,4 @@
-package fs2wl.client
+package wayland4s.client
 
 sealed trait Incoming[F[_]] {
   type I

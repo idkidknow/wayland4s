@@ -1,6 +1,6 @@
-package fs2wl.client
+package wayland4s.client
 
-import fs2wl.ProtocolInterface
+import wayland4s.ProtocolInterface
 
 trait ClientInterface[I] extends ProtocolInterface {
   def decode[F[_]](opcode: Int, args: EventArgs[F]): ClientEvent[F, I]

@@ -1,5 +1,5 @@
 {
-  description = "fs2-wayland dev";
+  description = "wayland4s dev";
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";

@@ -1,7 +1,7 @@
-package fs2wl.internal
+package wayland4s.internal
 
-import fs2wl.Message
-import fs2wl.ProtocolInterface
+import wayland4s.Message
+import wayland4s.ProtocolInterface
 
 import java.nio.charset.StandardCharsets.UTF_8
 import scala.scalanative.posix.errno.EAGAIN

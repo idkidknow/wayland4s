@@ -1,7 +1,7 @@
-package fs2wl
+package wayland4s
 
 trait ProtocolInterface {
-  private[fs2wl] final lazy val native: internal.Interface =
+  private[wayland4s] final lazy val native: internal.Interface =
     internal.buildInterface(this)
 
   def name: String
@@ -25,7 +25,7 @@ final case class Message(
     since: Int = 1,
     destructor: Boolean = false,
 ) {
-  private[fs2wl] def wireSignature
+  private[wayland4s] def wireSignature
       : (String, Vector[Option[ProtocolInterface]]) = {
     val signature = new StringBuilder
     if (since > 1) signature.append(since)

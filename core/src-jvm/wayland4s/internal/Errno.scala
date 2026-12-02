@@ -1,4 +1,4 @@
-package fs2wl.internal
+package wayland4s.internal
 
 import java.lang.foreign.*
 

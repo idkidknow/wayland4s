@@ -1,12 +1,12 @@
-package fs2wl.client
+package wayland4s.client
 
 import cats.effect.Async
 import cats.effect.Resource
 import cats.effect.std.Mutex
 import cats.syntax.all.*
 import fs2.Stream
-import fs2wl.client.protocol.WlDisplay
-import fs2wl.internal
+import wayland4s.client.protocol.WlDisplay
+import wayland4s.internal
 
 import java.io.IOException
 import scala.collection.mutable
