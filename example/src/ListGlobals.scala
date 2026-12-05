@@ -1,13 +1,11 @@
 package wayland4s.example
 
 import cats.effect.IO
-import wayland4s.client.ClientConnection
-import wayland4s.client.Incoming
-import wayland4s.client.Proxy
-import wayland4s.client.protocol.WlRegistry.Event.Global
-import wayland4s.client.protocol.WlRegistry.Event.GlobalRemove
-import wayland4s.client.protocol.getRegistry
-import wayland4s.client.protocol.sync
+import wayland4s.core.client.Incoming
+import wayland4s.core.client.protocol.WlRegistry.Event.Global
+import wayland4s.core.client.protocol.WlRegistry.Event.GlobalRemove
+import wayland4s.cats.protocol.*
+import wayland4s.cats.*
 
 import scala.collection.immutable.VectorMap
 
@@ -28,18 +26,18 @@ object ListGlobals {
     IO.println(out)
   }
 
-  private def discover: IO[Vector[Global[IO]]] = {
+  private def discover: IO[Vector[Global]] = {
     val session = for {
       connection <- ClientConnection.connect[IO]()
-      registry <- Proxy.local(connection.display.getRegistry)
-      callback <- Proxy.local(connection.display.sync)
+      registry <- localProxy(connection.display.requests[IO].getRegistry)
+      callback <- localProxy(connection.display.requests[IO].sync)
     } yield (connection, registry, callback)
 
     session.use { (connection, registry, callback) =>
-      def collect(globals: VectorMap[Int, Global[IO]]): IO[Vector[Global[IO]]] =
+      def collect(globals: VectorMap[Int, Global]): IO[Vector[Global]] =
         connection.blockingDispatch.flatMap { events =>
           val updated = events.foldLeft(globals) {
-            case (acc, Incoming.From(`registry`, g: Global[IO])) =>
+            case (acc, Incoming.From(`registry`, g: Global)) =>
               acc.updated(g.name, g)
             case (acc, Incoming.From(`registry`, GlobalRemove(name))) =>
               acc.removed(name)

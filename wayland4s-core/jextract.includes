@@ -1,0 +1,26 @@
+--include-struct wl_interface
+--include-struct wl_message
+--include-struct wl_array
+--include-union wl_argument
+--include-typedef wl_dispatcher_func_t
+
+--include-function wl_display_connect
+--include-function wl_display_disconnect
+--include-function wl_display_dispatch_pending
+--include-function wl_display_flush
+
+--include-function wl_proxy_get_id
+--include-function wl_proxy_get_version
+--include-function wl_proxy_get_listener
+--include-function wl_proxy_get_user_data
+--include-function wl_proxy_add_dispatcher
+--include-function wl_proxy_destroy
+--include-function wl_proxy_marshal_array_flags
+
+--include-constant EAGAIN
+--include-constant EWOULDBLOCK
+
+--include-function wl_display_prepare_read
+--include-function wl_display_get_fd
+--include-function wl_display_read_events
+--include-function wl_display_cancel_read

@@ -1,0 +1,14 @@
+--include-function close
+--include-struct pollfd
+--include-function poll
+--include-constant POLLIN
+--include-constant POLLOUT
+--include-constant POLLERR
+--include-constant POLLHUP
+--include-constant POLLNVAL
+--include-constant EINTR
+--include-constant EPIPE
+--include-function eventfd
+--include-function eventfd_write
+--include-constant EFD_CLOEXEC
+--include-constant EFD_NONBLOCK

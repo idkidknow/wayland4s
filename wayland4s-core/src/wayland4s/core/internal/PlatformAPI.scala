@@ -1,0 +1,106 @@
+package wayland4s.core.internal
+
+import wayland4s.core.ProtocolInterface
+
+private[internal] trait PlatformAPI {
+
+  /** `void *` */
+  type Address <: AnyRef
+
+  /** `char *` */
+  type CString <: AnyRef
+
+  /** `struct wl_interface *` */
+  type WlInterface <: AnyRef
+
+  /** `struct wl_message *` */
+  type WlMessage <: AnyRef
+
+  /** `union wl_argument *`. An event callback borrows the array and the storage
+   *  behind its string and array entries. A received fd transfers ownership of
+   *  the descriptor to the receiver.
+   */
+  type WlArgumentArray <: AnyRef
+
+  /** `struct wl_proxy *` */
+  type WlProxy <: Address
+
+  /** `struct wl_display *` */
+  type WlDisplay <: WlProxy
+
+  def buildWlInterface(interface: ProtocolInterface): WlInterface
+
+  extension (args: WlArgumentArray) {
+    def setInt(index: Int, value: Int): Unit
+    def setString(index: Int, value: CString | Null): Unit
+    def setObject(index: Int, value: WlProxy | Null): Unit
+    def setFd(index: Int, value: Int): Unit
+
+    /** Read a scalar by value. */
+    def argumentInt(index: Int): Int
+
+    /** Copy a borrowed UTF-8 string into a Scala string. */
+    def argumentString(index: Int): String | Null
+
+    /** Copy a borrowed wl_array into a byte array. */
+    def argumentArray(index: Int): Array[Byte] | Null
+  }
+
+  type Allocator <: AnyRef
+  extension (memory: Allocator) {
+    def allocateWlArgumentArray(count: Int): WlArgumentArray
+    def utf8(value: String | Null): CString | Null
+  }
+
+  /** Allocations are scoped to this call and its thread. */
+  def withMemory[A](use: Allocator => A): A
+
+  /** A unique implementation pointer for a connection and the action that frees
+   *  it.
+   */
+  def allocateDispatcherMarker(): (Address, () => Unit)
+
+  def fromAddress(address: Long): Address | Null
+  def addressOf(p: Address | Null): Long
+
+  /** Return the connected display, or the errno from the failed call. */
+  def wlDisplayConnect(name: CString | Null): Either[Int, WlDisplay]
+  def wlDisplayDisconnect(display: WlDisplay): Unit
+  def wlDisplayFlush(display: WlDisplay): Either[Int, Int]
+
+  def wlProxyGetId(proxy: WlProxy): Int
+  def wlProxyGetVersion(proxy: WlProxy): Int
+  def wlProxyDestroy(proxy: WlProxy): Unit
+
+  final val WL_MARSHAL_FLAG_DESTROY = 1
+
+  def wlProxyMarshalArrayFlags(
+      proxy: WlProxy,
+      opcode: Int,
+      interface: WlInterface | Null,
+      version: Int,
+      flags: Int,
+      args: WlArgumentArray | Null,
+  ): Either[Int, WlProxy | Null]
+
+  def isWouldBlock(errno: Int): Boolean
+
+  def wlDisplayDispatchPending(display: WlDisplay): Either[Int, Int]
+
+  def wlDisplayPrepareRead(display: WlDisplay): Boolean
+  def wlDisplayGetFd(display: WlDisplay): Int
+  def wlDisplayCancelRead(display: WlDisplay): Unit
+  def wlDisplayReadEvents(display: WlDisplay): Either[Int, Int]
+
+  /** wl_proxy_add_dispatcher with shared dispatcher C function. */
+  def installDispatcher(
+      proxy: WlProxy,
+      marker: Address,
+      userData: Address | Null,
+  ): Int
+
+  def wlProxyGetListener(proxy: WlProxy): Address | Null
+  def wlProxyGetUserData(proxy: WlProxy): Address | Null
+}
+
+export Platform.*

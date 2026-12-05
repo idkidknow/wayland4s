@@ -4,15 +4,23 @@
 //| - ch.epfl.scala:scalafix-interfaces:0.14.10
 
 package build
-import mill.*, scalalib.*, scalanativelib.*, scalanativelib.api.*
+import mill.*
+import mill.scalalib.*
+import mill.scalanativelib.*
+import mill.scalanativelib.api.*
 import com.goyeau.mill.scalafix.ScalafixModule
 
-object core extends Module {
-  trait CommonModule extends PlatformScalaModule with ScalafixModule {
-    def scalaVersion = "3.10.1"
-    def scalacOptions = Seq("-Wunused:imports")
-    def mvnDeps = Seq(mvn"org.typelevel::cats-effect::3.7.1")
-  }
+trait CommonModule extends PlatformScalaModule with ScalafixModule {
+  def scalaVersion = "3.10.1"
+  def scalacOptions = Seq("-Wunused:imports")
+}
+
+trait CommonNativeModule extends CommonModule with ScalaNativeModule {
+  def scalaNativeVersion = "0.5.13"
+  def nativeIncrementalCompilation = true
+}
+
+object `wayland4s-core` extends Module {
 
   def waylandIncludeDirStr = Task.Input {
     os.proc(
@@ -39,9 +47,9 @@ object core extends Module {
         "jextract",
         s"@${jextractIncludes().path}",
         "--target-package",
-        "wayland4s.internal",
+        "wayland4s.core.internal",
         "--header-class-name",
-        "WaylandClient",
+        "c",
         "--library",
         "wayland-client",
         "--include-dir",
@@ -50,16 +58,12 @@ object core extends Module {
         dir,
         "wayland-client-core.h",
         "errno.h",
-        "unistd.h",
       ).call(env = Task.env, propagateEnv = false)
       super.generatedSources() :+ PathRef(dir)
     }
   }
 
-  object native extends CommonModule with ScalaNativeModule {
-    def scalaNativeVersion = "0.5.13"
-    def nativeIncrementalCompilation = true
-
+  object native extends CommonNativeModule {
     def generatedSources = Task {
       val include = waylandIncludeDir().path
       val dir = Task.dest
@@ -67,7 +71,7 @@ object core extends Module {
         "/usr/bin/env",
         "sn-bindgen",
         "--package",
-        "wayland4s.internal.wayland",
+        "wayland4s.core.internal.c",
         "--link-name",
         "wayland-client",
         "--header",
@@ -81,26 +85,55 @@ object core extends Module {
         "WL_*,WAYLAND_*",
         "--render.only-valid-macros",
         "--out",
-        dir / "Wayland.scala",
+        dir / "c.scala",
       ).call(env = Task.env, propagateEnv = false)
       super.generatedSources() :+ PathRef(dir)
     }
   }
 }
 
-object example extends Module {
-  trait ExampleModule extends core.CommonModule {
-    def mainClass = Some("wayland4s.example.Examples")
+object `wayland4s-cats` extends Module {
+  def jextractIncludes = Task.Source("jextract.includes")
+
+  object jvm extends CommonModule {
+    def generatedSources = Task {
+      val dir = Task.dest
+      os.proc(
+        "/usr/bin/env",
+        "jextract",
+        s"@${jextractIncludes().path}",
+        "--target-package",
+        "wayland4s.cats.internal",
+        "--header-class-name",
+        "c",
+        "--output",
+        dir,
+        "errno.h",
+        "unistd.h",
+        "poll.h",
+        "sys/eventfd.h",
+      ).call(env = Task.env, propagateEnv = false)
+      super.generatedSources() :+ PathRef(dir)
+    }
+    def moduleDeps = Seq(`wayland4s-core`.jvm)
+    def mvnDeps = Seq(mvn"org.typelevel::cats-effect::3.7.1")
   }
-  object jvm extends ExampleModule {
-    def moduleDeps = Seq(core.jvm)
+  object native extends CommonNativeModule {
+    def moduleDeps = Seq(`wayland4s-core`.native)
+    def mvnDeps = Seq(mvn"org.typelevel::cats-effect::3.7.1")
+  }
+}
+
+object example extends Module {
+  object jvm extends CommonModule {
+    def moduleDeps = Seq(`wayland4s-cats`.jvm)
+    def mainClass = Some("wayland4s.example.Examples")
     def forkArgs = Seq(
       "--enable-native-access=ALL-UNNAMED"
     )
   }
-  object native extends ExampleModule with ScalaNativeModule {
-    def moduleDeps = Seq(core.native)
-    def scalaNativeVersion = core.native.scalaNativeVersion()
-    def nativeIncrementalCompilation = true
+  object native extends CommonNativeModule {
+    def moduleDeps = Seq(`wayland4s-cats`.native)
+    def mainClass = Some("wayland4s.example.Examples")
   }
 }
