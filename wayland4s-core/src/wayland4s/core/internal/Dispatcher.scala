@@ -42,12 +42,12 @@ private[core] object Dispatcher {
 
   private[internal] def dispatch(
       marker: Address,
-      target: WlProxy,
+      sender: WlProxy,
       opcode: Int,
       message: WlMessage,
       args: WlArgumentArray | Null,
   ): Int = {
     val handler = handlers.get(Platform.addressOf(marker))
-    if (handler == null) -1 else handler(target, opcode, message, args)
+    if (handler == null) -1 else handler(sender, opcode, message, args)
   }
 }

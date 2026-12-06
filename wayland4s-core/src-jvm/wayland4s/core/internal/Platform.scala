@@ -218,8 +218,8 @@ private[internal] object Platform extends PlatformAPI {
     displayCall(wl_display_read_events_handle, display)
 
   private lazy val dispatcherEntry = wl_dispatcher_func_t.allocate(
-    (marker, target, opcode, message, args) =>
-      Dispatcher.dispatch(marker, target, opcode, message, nullable(args)),
+    (marker, sender, opcode, message, args) =>
+      Dispatcher.dispatch(marker, sender, opcode, message, nullable(args)),
     Arena.global(),
   )
 

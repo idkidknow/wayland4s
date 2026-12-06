@@ -193,8 +193,8 @@ private[internal] object Platform extends PlatformAPI {
   }
 
   private val dispatcherEntry = wl_dispatcher_func_t(
-    CFuncPtr5.fromScalaFunction((marker, target, opcode, message, args) =>
-      Dispatcher.dispatch(marker, target, opcode.toInt, message, args)
+    CFuncPtr5.fromScalaFunction((marker, sender, opcode, message, args) =>
+      Dispatcher.dispatch(marker, sender, opcode.toInt, message, args)
     )
   )
 

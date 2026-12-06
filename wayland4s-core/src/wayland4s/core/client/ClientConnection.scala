@@ -12,10 +12,10 @@ final class ClientConnection private (
     dispatcher: internal.Dispatcher,
 ) extends AutoCloseable {
   // libwayland invokes this callback under the connection lock.
-  dispatcher.onEvent { (target, opcode, message, args) =>
+  dispatcher.onEvent { (sender, opcode, message, args) =>
     try {
       PendingEvent.receive(
-        recover(target),
+        recover(sender),
         opcode,
         internal.messageSignature(message),
         args,
@@ -85,7 +85,7 @@ final class ClientConnection private (
   private def marshal(
       target: ProxyEntry,
       opcode: Int,
-      child: Option[ClientInterface[?]],
+      interface: Option[ClientInterface[?]],
       version: Option[Int],
       args: Seq[RequestArg],
   ): internal.WlProxy | Null = {
@@ -97,7 +97,7 @@ final class ClientConnection private (
       targetVersion == 0 || targetVersion >= msg.since,
       s"${target.handle.interface.name}.${msg.name} requires version ${msg.since}",
     )
-    val descriptor = child.map(_.native).orNull
+    val descriptor = interface.map(_.native).orNull
     internal.withMemory { mem =>
       val array = writeWlArgumentArray(mem, args)
       val result = internal.wlProxyMarshalArrayFlags(
@@ -189,17 +189,17 @@ final class ClientConnection private (
   private[client] def construct[J](
       target: Proxy[?],
       opcode: Int,
-      child: ClientInterface[J],
+      interface: ClientInterface[J],
       version: Option[Int],
       args: Seq[RequestArg],
   ): Proxy[J] = synchronized {
     val entry = resolve(target)
     require(
-      version.forall(v => v > 0 && v <= child.version),
-      s"invalid bind version for ${child.name}",
+      version.forall(v => v > 0 && v <= interface.version),
+      s"invalid bind version for ${interface.name}",
     )
-    val ptr = marshal(entry, opcode, Some(child), version, args)
-    adopt(ptr.nn, child)
+    val ptr = marshal(entry, opcode, Some(interface), version, args)
+    adopt(ptr.nn, interface)
   }
 
   def tryFlush(): TryFlushResult = synchronized {

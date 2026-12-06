@@ -17,11 +17,11 @@ object ClientRequests {
   def construct[I, J](
       target: Proxy[I],
       opcode: Int,
-      child: ClientInterface[J],
+      interface: ClientInterface[J],
       version: Option[Int],
       args: RequestArg*
   ): Proxy[J] =
-    target.connection.construct(target, opcode, child, version, args)
+    target.connection.construct(target, opcode, interface, version, args)
 }
 
 enum RequestArg {

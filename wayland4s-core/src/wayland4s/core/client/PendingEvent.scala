@@ -4,14 +4,14 @@ import wayland4s.core.internal
 import wayland4s.core.internal.*
 
 private[wayland4s] final class PendingEvent[I] private (
-    val target: Proxy[I],
+    val sender: Proxy[I],
     opcode: Int,
     args: Array[EventArg],
 ) {
   def decode(): Incoming =
     Incoming.From(
-      target,
-      target.interface.decode(opcode, new EventArgsReader(args)),
+      sender,
+      sender.interface.decode(opcode, new EventArgsReader(args)),
     )
 
   def release(): Unit = PendingEvent.releaseFds(args)
@@ -25,7 +25,7 @@ private[client] object PendingEvent {
     }
 
   def receive(
-      target: => Option[Proxy[?]],
+      sender: => Option[Proxy[?]],
       opcode: Int,
       signature: String,
       args: WlArgumentArray | Null,
@@ -35,7 +35,7 @@ private[client] object PendingEvent {
     var next = 0
     var enqueued = false
     try {
-      target.foreach { proxy =>
+      sender.foreach { proxy =>
         while (next < kinds.length) {
           val i = next
           slots(i) = kinds(i) match {

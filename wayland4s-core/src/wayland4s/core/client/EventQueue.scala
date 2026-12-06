@@ -26,7 +26,7 @@ final class EventQueue private[client] (val connection: ClientConnection) {
     connection.synchronized {
       while (pending.nonEmpty) {
         val entry = pending.removeHead()
-        if (connection.isLive(entry.target)) return Some(entry)
+        if (connection.isLive(entry.sender)) return Some(entry)
         entry.release()
       }
       None
