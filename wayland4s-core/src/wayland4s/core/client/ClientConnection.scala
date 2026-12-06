@@ -14,11 +14,12 @@ final class ClientConnection private (
   // libwayland invokes this callback under the connection lock.
   dispatcher.onEvent { (target, opcode, message, args) =>
     try {
-      Queued.receive(internal.messageSignature(message), args) { reader =>
-        recover(target).map(p =>
-          Incoming.From(p, p.interface.decode(opcode, reader))
-        )
-      }(entry => pending :+= entry)
+      PendingEvent.receive(
+        recover(target),
+        opcode,
+        internal.messageSignature(message),
+        args,
+      )(entry => defaultQueue.pending.append(entry))
     } catch {
       case NonFatal(t) =>
         if (dispatchFailure.isEmpty) dispatchFailure = Some(t)
@@ -28,6 +29,7 @@ final class ClientConnection private (
 
   import ClientConnection.TryFlushResult
 
+  val defaultQueue: EventQueue = new EventQueue(this)
   val display: Proxy[WlDisplay] = new Proxy(this, WlDisplay, 0L)
 
   private final case class ProxyEntry(handle: Proxy[?], ptr: internal.WlProxy)
@@ -37,13 +39,7 @@ final class ClientConnection private (
     mutable.LongMap(display.token -> ProxyEntry(display, displayPtr))
   private var lastToken: Long = display.token
 
-  private var pending = Vector.empty[Queued]
   private var dispatchFailure: Option[Throwable] = None
-
-  private def discardPending(): Unit = {
-    pending.foreach(_.release())
-    pending = Vector.empty
-  }
 
   /** The caller must hold the connection lock. */
   private def resolve(p: Proxy[?]): ProxyEntry = {
@@ -147,7 +143,7 @@ final class ClientConnection private (
   }
 
   /** The caller must hold the connection lock. */
-  private def recover(ptr: internal.WlProxy): Option[Proxy[?]] = {
+  private[client] def recover(ptr: internal.WlProxy): Option[Proxy[?]] = {
     // The bootstrap display uses libwayland's own listener and user_data.
     if (internal.addressOf(ptr) == internal.addressOf(displayPtr))
       return Some(display)
@@ -216,20 +212,20 @@ final class ClientConnection private (
     }
   }
 
-  /** Dispatch the default queue and take all events decoded by its callbacks.
-   */
-  def dispatchPending(): EventBatch = synchronized {
+  /** The caller must hold the connection lock. */
+  private[client] def isLive(p: Proxy[?]): Boolean =
+    knownProxies.contains(p.token)
+
+  /** Dispatch the native default queue into the Scala queue. */
+  private[wayland4s] def collectPending(): Unit = synchronized {
     resolve(display)
     try {
       internal.wlDisplayDispatchPending(displayPtr).left.foreach { errno =>
         throw new IOException(s"Wayland dispatch failed (errno=$errno)")
       }
       dispatchFailure.foreach(throw _)
-      val batch = new EventBatch(pending)
-      pending = Vector.empty
-      batch
     } catch {
-      case NonFatal(error) => discardPending(); throw error
+      case NonFatal(error) => defaultQueue.discardPending(); throw error
     }
   }
 
@@ -239,23 +235,25 @@ final class ClientConnection private (
   /** Reserve a socket read */
   def prepareRead(): Option[PreparedRead] = synchronized {
     resolve(display)
-    val reservation =
-      new PreparedRead(displayPtr, () => synchronized { preparedReads -= 1 })
+    if (defaultQueue.pending.nonEmpty) return None
+    val reservation = new PreparedRead(displayPtr, this)
     Option.when(internal.wlDisplayPrepareRead(displayPtr)) {
       preparedReads += 1
       reservation
     }
   }
 
-  /** Must finish all prepared reads before closing the connection. */
+  private[client] def finishRead(): Unit = synchronized { preparedReads -= 1 }
+
+  /** Must finish all prepared reads and dispatches before closing. */
   override def close(): Unit = synchronized {
     require(
-      preparedReads == 0,
-      "finish outstanding reads before closing the connection",
+      preparedReads == 0 && !defaultQueue.dispatching,
+      "finish outstanding queue operations before closing the connection",
     )
     if (knownProxies.remove(display.token).isDefined) {
       try {
-        discardPending()
+        defaultQueue.discardPending()
         knownProxies.valuesIterator.foreach(entry =>
           internal.wlProxyDestroy(entry.ptr)
         )

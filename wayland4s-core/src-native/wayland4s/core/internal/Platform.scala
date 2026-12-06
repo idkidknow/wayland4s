@@ -116,6 +116,7 @@ private[internal] object Platform extends PlatformAPI {
         bytes
       }
     }
+    def argumentObject(i: Int): WlProxy | Null = args(i).o
   }
 
   def closeFd(fd: Int): Unit = {

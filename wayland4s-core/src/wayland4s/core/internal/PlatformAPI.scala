@@ -47,6 +47,8 @@ private[internal] trait PlatformAPI {
 
     /** Take the received descriptor. */
     def argumentFd(index: Int): Int
+
+    def argumentObject(index: Int): WlProxy | Null
   }
 
   type Allocator <: AnyRef

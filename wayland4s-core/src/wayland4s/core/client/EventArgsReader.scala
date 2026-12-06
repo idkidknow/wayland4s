@@ -1,21 +1,21 @@
 package wayland4s.core.client
 
-import wayland4s.core.internal.*
-
-/** Consumes the arguments of one event in one call to ClientInterface.decode.
- *  Read each index once, during the native callback. libwayland lends the
- *  argument storage for that callback. Integers are values, strings and arrays
- *  are copied, and any received file descriptor belongs to the receiver.
- */
-final class EventArgsReader private[client] (
-    args: WlArgumentArray | Null,
-    fds: Map[Int, ReceivedFd],
-) {
-  def int(index: Int): Int = args.nn.argumentInt(index)
-  def string(index: Int): Option[String] = Option(args.nn.argumentString(index))
+/** The arguments copied by the native dispatcher, indexed by wire position. */
+final class EventArgsReader private[client] (args: Array[EventArg]) {
+  def int(index: Int): Int = args(index).asInstanceOf[EventArg.Bits].value
+  def string(index: Int): Option[String] =
+    args(index).asInstanceOf[EventArg.Str].value
   def array(index: Int): Option[IArray[Byte]] =
-    Option(args.nn.argumentArray(index)).map(IArray.unsafeFromArray)
+    args(index).asInstanceOf[EventArg.Arr].value
 
-  /** The batch owns this descriptor until the consumer takes it. */
-  def fd(index: Int): ReceivedFd = fds(index)
+  /** The queue holds this descriptor until the handler returns or claims it. */
+  def fd(index: Int): ReceivedFd = args(index).asInstanceOf[EventArg.Fd].value
+}
+
+private[client] enum EventArg {
+  case Bits(value: Int)
+  case Str(value: Option[String])
+  case Arr(value: Option[IArray[Byte]])
+  case Obj(value: Option[Proxy[?]])
+  case Fd(value: ReceivedFd)
 }

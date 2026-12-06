@@ -5,7 +5,6 @@ import cats.effect.IOApp
 import wayland4s.cats.ClientConnection
 import wayland4s.cats.localProxy
 import wayland4s.cats.protocol.getRegistry
-import wayland4s.cats.protocol.sync
 import wayland4s.cats.requests
 import wayland4s.core.client.Incoming
 import wayland4s.core.client.protocol.WlRegistry.Event.Global
@@ -34,30 +33,20 @@ object ListGlobals extends IOApp.Simple {
     val session = for {
       connection <- ClientConnection.connect[IO]()
       registry <- localProxy(connection.display.requests[IO].getRegistry)
-      callback <- localProxy(connection.display.requests[IO].sync)
-    } yield (connection, registry, callback)
+    } yield (connection, registry)
 
-    session.use { (connection, registry, callback) =>
-      def collect(globals: VectorMap[Int, Global]): IO[Vector[Global]] =
-        connection.blockingDispatch
-          .use { batch =>
-            IO {
-              val updated = batch.events.foldLeft(globals) {
-                case (acc, Incoming.From(`registry`, g: Global)) =>
-                  acc.updated(g.name, g)
-                case (acc, Incoming.From(`registry`, GlobalRemove(name))) =>
-                  acc.removed(name)
-                case (acc, _) => acc
-              }
-              (updated, batch.events.exists(_.target eq callback))
-            }
-          }
-          .flatMap { (updated, done) =>
-            if (done) IO.pure(updated.values.toVector)
-            else collect(updated)
-          }
-
-      collect(VectorMap.empty)
+    session.use { (connection, registry) =>
+      for {
+        found <- IO.ref(VectorMap.empty[Int, Global])
+        _ <- connection.defaultQueue.roundtrip {
+          case Incoming.From(`registry`, g: Global) =>
+            found.update(_.updated(g.name, g))
+          case Incoming.From(`registry`, GlobalRemove(name)) =>
+            found.update(_.removed(name))
+          case _ => IO.unit
+        }
+        globals <- found.get
+      } yield globals.values.toVector
     }
   }
 }

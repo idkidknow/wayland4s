@@ -112,6 +112,8 @@ private[internal] object Platform extends PlatformAPI {
         else wl_array.data(a).asSlice(0, size).toArray(ValueLayout.JAVA_BYTE)
       }
     }
+    def argumentObject(i: Int): WlProxy | Null =
+      nullable(wl_argument.o(wl_argument.asSlice(args, i)))
   }
 
   private def cPointer(p: MemorySegment | Null): MemorySegment =
