@@ -5,8 +5,28 @@
 
 package build
 
+import build.protocols.ProtocolLibrary
 import mill.*
 import mill.api.BuildCtx
+import mill.scalalib.UnidocModule
+
+object docs extends UnidocModule {
+  def scalaVersion = "3.10.1"
+  def unidocDocumentTitle = "wayland4s"
+
+  def moduleDeps =
+    build.moduleDirectChildren.flatMap(_.moduleDirectChildren).collect {
+      case lib: ProtocolLibrary if lib.platformCrossSuffix == "jvm" => lib
+    }
+
+  override def unidocOptions = Seq("-dynamic-side-menu")
+
+  def preview(port: Int = 8000) = Task.Command {
+    val site = unidocSite().path
+    os.proc("jwebserver", "-p", port.toString, "-d", site, "-o", "none")
+      .call(stdout = os.Inherit, env = Task.env, propagateEnv = false)
+  }
+}
 
 val exampleNames = BuildCtx.watchValue {
   os.list(moduleDir / "example").filter(os.isDir(_)).map(_.last).sorted
