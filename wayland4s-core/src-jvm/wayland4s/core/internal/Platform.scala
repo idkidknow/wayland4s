@@ -13,6 +13,7 @@ private[internal] object Platform extends PlatformAPI {
   opaque type WlInterface <: AnyRef = MemorySegment
   opaque type WlMessage <: AnyRef = MemorySegment
   opaque type WlArgumentArray <: AnyRef = MemorySegment
+  opaque type WlArray <: AnyRef = MemorySegment
   opaque type WlProxy <: Address = MemorySegment
   opaque type WlDisplay <: WlProxy = MemorySegment
 
@@ -84,6 +85,16 @@ private[internal] object Platform extends PlatformAPI {
     def allocateWlInterface(): WlInterface = wl_interface.allocate(arena)
     def allocateWlArgumentArray(count: Int): WlArgumentArray =
       wl_argument.allocateArray(count, arena)
+    def allocateWlArray(bytes: IArray[Byte]): WlArray = {
+      val data = arena.allocate(math.max(1, bytes.length).toLong)
+      data.copyFrom(MemorySegment.ofArray(bytes.unsafeArray))
+      val array = wl_array.allocate(arena)
+      wl_array.size(array, bytes.length)
+      wl_array.alloc(array, bytes.length)
+      wl_array.data(array, data)
+      array
+    }
+
     def utf8(value: String | Null): CString | Null =
       if (value == null) null else arena.allocateFrom(value)
   }
@@ -95,6 +106,8 @@ private[internal] object Platform extends PlatformAPI {
       wl_argument.s(wl_argument.asSlice(args, index), cPointer(value))
     def setObject(index: Int, value: WlProxy | Null): Unit =
       wl_argument.o(wl_argument.asSlice(args, index), cPointer(value))
+    def setArray(index: Int, value: WlArray | Null): Unit =
+      wl_argument.a(wl_argument.asSlice(args, index), cPointer(value))
     def setFd(index: Int, value: Int): Unit =
       wl_argument.h(wl_argument.asSlice(args, index), value)
 

@@ -22,6 +22,9 @@ private[internal] trait PlatformAPI {
    */
   type WlArgumentArray <: AnyRef
 
+  /** `struct wl_array *` */
+  type WlArray <: AnyRef
+
   /** `struct wl_proxy *` */
   type WlProxy <: Address
 
@@ -37,6 +40,7 @@ private[internal] trait PlatformAPI {
     def setInt(index: Int, value: Int): Unit
     def setString(index: Int, value: CString | Null): Unit
     def setObject(index: Int, value: WlProxy | Null): Unit
+    def setArray(index: Int, value: WlArray | Null): Unit
     def setFd(index: Int, value: Int): Unit
 
     /** Read a scalar by value. */
@@ -58,6 +62,7 @@ private[internal] trait PlatformAPI {
   extension (memory: Allocator) {
     def allocateWlInterface(): WlInterface
     def allocateWlArgumentArray(count: Int): WlArgumentArray
+    def allocateWlArray(bytes: IArray[Byte]): WlArray
     def utf8(value: String | Null): CString | Null
   }
 

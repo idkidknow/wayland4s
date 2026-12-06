@@ -14,6 +14,7 @@ import scala.scalanative.unsigned.*
 
 import c.aliases.wl_dispatcher_func_t
 import c.functions as wl
+import c.structs.wl_array
 import c.structs.wl_display
 import c.structs.wl_interface
 import c.structs.wl_message
@@ -25,6 +26,7 @@ private[internal] object Platform extends PlatformAPI {
   opaque type WlInterface <: AnyRef = Ptr[wl_interface]
   opaque type WlMessage <: AnyRef = Ptr[wl_message]
   opaque type WlArgumentArray <: AnyRef = Ptr[wl_argument]
+  opaque type WlArray <: AnyRef = Ptr[wl_array]
   opaque type WlProxy <: Address = Ptr[?]
   opaque type WlDisplay <: WlProxy = Ptr[wl_display]
 
@@ -104,6 +106,13 @@ private[internal] object Platform extends PlatformAPI {
     def allocateWlInterface(): WlInterface = wl_interface()(using zone)
     def allocateWlArgumentArray(count: Int): WlArgumentArray =
       alloc[wl_argument](count)(using zone)
+    def allocateWlArray(bytes: IArray[Byte]): WlArray = {
+      val size = bytes.length.toUSize
+      val data = alloc[Byte](math.max(1, bytes.length))(using zone)
+      if (bytes.nonEmpty) memcpy(data, bytes.unsafeArray.at(0), size)
+      wl_array(size, size, data)(using zone)
+    }
+
     def utf8(value: String | Null): CString | Null =
       toCString(value, UTF_8)(using zone)
   }
@@ -114,6 +123,8 @@ private[internal] object Platform extends PlatformAPI {
       args(index).s = value
     def setObject(index: Int, value: WlProxy | Null): Unit =
       args(index).o = cast(value)
+    def setArray(index: Int, value: WlArray | Null): Unit =
+      args(index).a = value
     def setFd(index: Int, value: Int): Unit = args(index).h = value
 
     def argumentInt(i: Int): Int = args(i).i
