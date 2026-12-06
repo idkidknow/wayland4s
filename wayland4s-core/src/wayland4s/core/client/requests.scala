@@ -15,13 +15,22 @@ object ClientRequests {
     target.connection.send(target, opcode, args)
 
   def construct[I, J](
-      target: Proxy[I],
+      factory: CreationRequests[I],
       opcode: Int,
       interface: ClientInterface[J],
       version: Option[Int],
       args: RequestArg*
-  ): Proxy[J] =
-    target.connection.construct(target, opcode, interface, version, args)
+  ): Proxy[J] = {
+    val target = factory.target
+    target.connection.construct(
+      target,
+      opcode,
+      interface,
+      version,
+      args,
+      factory.queue,
+    )
+  }
 }
 
 enum RequestArg {

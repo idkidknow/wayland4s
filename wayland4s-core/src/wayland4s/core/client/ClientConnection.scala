@@ -11,26 +11,26 @@ final class ClientConnection private (
     displayPtr: internal.WlDisplay,
     dispatcher: internal.Dispatcher,
 ) extends AutoCloseable {
-  // libwayland invokes this callback under the connection lock.
-  dispatcher.onEvent { (sender, opcode, message, args) =>
-    try {
-      PendingEvent.receive(
-        recover(sender),
-        opcode,
-        internal.messageSignature(message),
-        args,
-      )(entry => defaultQueue.pending.append(entry))
-    } catch {
-      case NonFatal(t) =>
-        if (dispatchFailure.isEmpty) dispatchFailure = Some(t)
-    }
-    0
-  }
-
   import ClientConnection.TryFlushResult
 
+  /** libwayland locks the display internally and unlocks it for each callback.
+   *  Nested Scala locks follow dispatchLock -> stateLock -> the event queue.
+   *  Only dispatchLock spans a C dispatch. User handlers run outside all three.
+   */
+  private val dispatchLock = new Object
+  private val stateLock = new Object
+
   val defaultQueue: EventQueue = new EventQueue(this)
-  val display: Proxy[WlDisplay] = new Proxy(this, WlDisplay, 0L)
+  val display: Proxy[WlDisplay] = new Proxy(defaultQueue, WlDisplay, 0L)
+
+  /** Guarded by `stateLock` */
+  private val queues = mutable.Set(defaultQueue)
+
+  /** Guarded by `stateLock` */
+  private val activeDispatches = mutable.Set.empty[EventQueue]
+
+  /** Guarded by `stateLock` */
+  private var preparedReads = 0
 
   private final case class ProxyEntry(handle: Proxy[?], ptr: internal.WlProxy)
 
@@ -41,7 +41,22 @@ final class ClientConnection private (
 
   private var dispatchFailure: Option[Throwable] = None
 
-  /** The caller must hold the connection lock. */
+  // the only callback invoked by libwayland
+  dispatcher.onEvent { (sender, opcode, message, args) =>
+    try {
+      PendingEvent.receive(
+        recover(sender),
+        opcode,
+        internal.messageSignature(message),
+        args,
+      )(entry => entry.sender.queue.enqueue(entry))
+    } catch {
+      case NonFatal(t) => failDispatch(t)
+    }
+    0
+  }
+
+  /** The caller must hold stateLock. */
   private def resolve(p: Proxy[?]): ProxyEntry = {
     require(
       p.connection eq this,
@@ -53,7 +68,7 @@ final class ClientConnection private (
     )
   }
 
-  /** The caller must hold the connection lock. */
+  /** The caller must hold stateLock. */
   private def writeWlArgumentArray(
       memory: internal.Allocator,
       args: Seq[RequestArg],
@@ -81,7 +96,7 @@ final class ClientConnection private (
     array
   }
 
-  /** The caller must hold the connection lock. */
+  /** The caller must hold stateLock. */
   private def marshal(
       target: ProxyEntry,
       opcode: Int,
@@ -121,15 +136,16 @@ final class ClientConnection private (
 
   /** Add a proxy created on this connection to `knownProxies`.
    *
-   *  The caller must hold the connection lock.
+   *  The caller must hold stateLock.
    */
   private def adopt[I](
       ptr: internal.WlProxy,
       interface: ClientInterface[I],
+      queue: EventQueue,
   ): Proxy[I] = {
     try {
       lastToken = Math.incrementExact(lastToken)
-      val p = new Proxy(this, interface, lastToken)
+      val p = new Proxy(queue, interface, lastToken)
       if (dispatcher.install(ptr, internal.fromAddress(p.token)) != 0) {
         throw new IllegalStateException(
           s"could not install dispatcher for ${interface.name}"
@@ -142,7 +158,6 @@ final class ClientConnection private (
     }
   }
 
-  /** The caller must hold the connection lock. */
   private[client] def recover(ptr: internal.WlProxy): Option[Proxy[?]] = {
     // The bootstrap display uses libwayland's own listener and user_data.
     if (internal.addressOf(ptr) == internal.addressOf(displayPtr))
@@ -155,20 +170,20 @@ final class ClientConnection private (
       "foreign Wayland proxy",
     )
     val token = internal.addressOf(internal.wlProxyGetUserData(ptr))
-    knownProxies.get(token).map(_.handle)
+    stateLock.synchronized(knownProxies.get(token).map(_.handle))
   }
 
-  private[client] def id(p: Proxy[?]): Int = synchronized {
+  private[client] def id(p: Proxy[?]): Int = stateLock.synchronized {
     internal.wlProxyGetId(resolve(p).ptr)
   }
-  private[client] def version(p: Proxy[?]): Int = synchronized {
+  private[client] def version(p: Proxy[?]): Int = stateLock.synchronized {
     internal.wlProxyGetVersion(resolve(p).ptr)
   }
 
   private def checkDestroy(entry: ProxyEntry): Unit = {
     require(entry.handle ne display, "the connection owns wl_display")
   }
-  private[client] def destroyLocal(p: Proxy[?]): Unit = synchronized {
+  private[client] def destroyLocal(p: Proxy[?]): Unit = stateLock.synchronized {
     val entry = resolve(p)
     checkDestroy(entry)
     internal.wlProxyDestroy(entry.ptr)
@@ -180,7 +195,7 @@ final class ClientConnection private (
       target: Proxy[?],
       opcode: Int,
       args: Seq[RequestArg],
-  ): Unit = synchronized {
+  ): Unit = stateLock.synchronized {
     val entry = resolve(target)
     marshal(entry, opcode, None, None, args)
     ()
@@ -192,17 +207,23 @@ final class ClientConnection private (
       interface: ClientInterface[J],
       version: Option[Int],
       args: Seq[RequestArg],
-  ): Proxy[J] = synchronized {
-    val entry = resolve(target)
-    require(
-      version.forall(v => v > 0 && v <= interface.version),
-      s"invalid bind version for ${interface.name}",
-    )
-    val ptr = marshal(entry, opcode, Some(interface), version, args)
-    adopt(ptr.nn, interface)
+      queue: EventQueue,
+  ): Proxy[J] = dispatchLock.synchronized {
+    // A reply can arrive as soon as marshal returns. Install the dispatcher
+    // before another thread can dispatch that first event.
+    stateLock.synchronized {
+      val entry = resolve(target)
+      checkQueue(queue)
+      require(
+        version.forall(v => v > 0 && v <= interface.version),
+        s"invalid bind version for ${interface.name}",
+      )
+      val ptr = marshal(entry, opcode, Some(interface), version, args)
+      adopt(ptr.nn, interface, queue)
+    }
   }
 
-  def tryFlush(): TryFlushResult = synchronized {
+  def tryFlush(): TryFlushResult = stateLock.synchronized {
     resolve(display)
     internal.wlDisplayFlush(displayPtr) match {
       case Right(num) => TryFlushResult.Ok(num)
@@ -212,55 +233,124 @@ final class ClientConnection private (
     }
   }
 
-  /** The caller must hold the connection lock. */
   private[client] def isLive(p: Proxy[?]): Boolean =
-    knownProxies.contains(p.token)
+    stateLock.synchronized(knownProxies.contains(p.token))
 
-  /** Dispatch the native default queue into the Scala queue. */
-  private[wayland4s] def collectPending(): Unit = synchronized {
-    resolve(display)
-    try {
-      internal.wlDisplayDispatchPending(displayPtr).left.foreach { errno =>
-        throw new IOException(s"Wayland dispatch failed (errno=$errno)")
-      }
-      dispatchFailure.foreach(throw _)
-    } catch {
-      case NonFatal(error) => defaultQueue.discardPending(); throw error
-    }
-  }
-
-  // Includes readers blocked in wl_display_read_events waiting for their peers.
-  private var preparedReads = 0
-
-  /** Reserve a socket read */
-  def prepareRead(): Option[PreparedRead] = synchronized {
-    resolve(display)
-    if (defaultQueue.pending.nonEmpty) return None
-    val reservation = new PreparedRead(displayPtr, this)
-    Option.when(internal.wlDisplayPrepareRead(displayPtr)) {
-      preparedReads += 1
-      reservation
-    }
-  }
-
-  private[client] def finishRead(): Unit = synchronized { preparedReads -= 1 }
-
-  /** Must finish all prepared reads and dispatches before closing. */
-  override def close(): Unit = synchronized {
+  /** The caller must hold stateLock. */
+  private def checkQueue(queue: EventQueue): Unit = {
     require(
-      preparedReads == 0 && !defaultQueue.dispatching,
-      "finish outstanding queue operations before closing the connection",
+      queues.contains(queue),
+      "closed queue or queue from a different connection",
     )
-    if (knownProxies.remove(display.token).isDefined) {
-      try {
-        defaultQueue.discardPending()
-        knownProxies.valuesIterator.foreach(entry =>
-          internal.wlProxyDestroy(entry.ptr)
+    dispatchFailure.foreach(throw _)
+  }
+
+  /** Create a Scala queue for newly constructed proxies. */
+  def newEventQueue(): EventQueue = stateLock.synchronized {
+    checkQueue(defaultQueue)
+    val queue = new EventQueue(this)
+    queues += queue
+    queue
+  }
+
+  private def failDispatch(cause: Throwable): Throwable =
+    stateLock.synchronized {
+      dispatchFailure.getOrElse {
+        dispatchFailure = Some(cause)
+        queues.foreach(_.stop(cause))
+        cause
+      }
+    }
+
+  /** Route pending events from the display to the senders' Scala queues. */
+  private[wayland4s] def collectPending(): Unit = dispatchLock.synchronized {
+    stateLock.synchronized(checkQueue(defaultQueue))
+    internal.wlDisplayDispatchPending(displayPtr).left.foreach { errno =>
+      throw failDispatch(
+        new IOException(s"Wayland dispatch failed (errno=$errno)")
+      )
+    }
+    stateLock.synchronized(dispatchFailure.foreach(throw _))
+  }
+
+  /** Reserve a socket read if both the native queue and this Scala queue are
+   *  empty. dispatchLock excludes an event in transit between the two queues.
+   */
+  def prepareRead(queue: EventQueue = defaultQueue): Option[PreparedRead] =
+    dispatchLock.synchronized {
+      stateLock.synchronized {
+        checkQueue(queue)
+        if (queue.hasPending) None
+        else {
+          val reservation =
+            new PreparedRead(internal.wlDisplayGetFd(displayPtr), this)
+          val prepared = try internal.wlDisplayPrepareRead(displayPtr)
+          catch { case e: IOException => throw failDispatch(e) }
+          Option.when(prepared) {
+            preparedReads += 1
+            reservation
+          }
+        }
+      }
+    }
+
+  private[client] def readEvents(): Unit =
+    internal.wlDisplayReadEvents(displayPtr).left.foreach { errno =>
+      throw failDispatch(new IOException(s"read_events failed (errno=$errno)"))
+    }
+
+  private[client] def cancelRead(): Unit =
+    internal.wlDisplayCancelRead(displayPtr)
+
+  private[client] def finishRead(): Unit = stateLock.synchronized {
+    preparedReads -= 1
+  }
+
+  private[wayland4s] def beginDispatch(queue: EventQueue): Unit =
+    stateLock.synchronized {
+      checkQueue(queue)
+      require(activeDispatches.add(queue), "queue already dispatching")
+    }
+
+  private[wayland4s] def endDispatch(queue: EventQueue): Unit =
+    stateLock.synchronized {
+      activeDispatches -= queue
+    }
+
+  private[client] def closeQueue(queue: EventQueue): Unit =
+    stateLock.synchronized {
+      if (queues.contains(queue)) {
+        require(queue ne defaultQueue, "the connection owns its default queue")
+        require(!activeDispatches.contains(queue), "queue still dispatching")
+        require(
+          !knownProxies.valuesIterator.exists(_.handle.queue eq queue),
+          "queue still has live proxies",
         )
-      } finally {
-        knownProxies.clear()
-        internal.wlDisplayDisconnect(displayPtr)
-        dispatcher.close()
+        queues -= queue
+        queue.stop(new IllegalStateException("queue is closed"))
+      }
+    }
+
+  override def close(): Unit = dispatchLock.synchronized {
+    stateLock.synchronized {
+      require(
+        preparedReads == 0 && activeDispatches.isEmpty,
+        "finish outstanding reads and dispatches before closing the connection",
+      )
+      if (knownProxies.remove(display.token).isDefined) {
+        try {
+          queues.foreach(
+            _.stop(new IllegalStateException("connection is closed"))
+          )
+          knownProxies.valuesIterator.foreach { entry =>
+            internal.wlProxyDestroy(entry.ptr)
+          }
+        } finally {
+          knownProxies.clear()
+          queues.clear()
+          internal.wlDisplayDisconnect(displayPtr)
+          dispatcher.close()
+        }
       }
     }
   }

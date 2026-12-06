@@ -6,6 +6,7 @@ import wayland4s.core.Message
 import wayland4s.core.client.ClientEvent
 import wayland4s.core.client.ClientInterface
 import wayland4s.core.client.ClientRequests
+import wayland4s.core.client.CreationRequests
 import wayland4s.core.client.EventArgsReader
 import wayland4s.core.client.Proxy
 import wayland4s.core.client.RequestArg
@@ -36,7 +37,10 @@ object WlSeat extends ClientInterface[WlSeat] {
       )
   }
 
-  def bind(registry: Proxy[WlRegistry], globalName: Int): Proxy[WlSeat] =
+  def bind(
+      registry: CreationRequests[WlRegistry],
+      globalName: Int,
+  ): Proxy[WlSeat] =
     ClientRequests.construct(
       registry,
       0,
@@ -48,6 +52,6 @@ object WlSeat extends ClientInterface[WlSeat] {
       RequestArg.NewId,
     )
 
-  def getKeyboard(seat: Proxy[WlSeat]): Proxy[WlKeyboard] =
+  def getKeyboard(seat: CreationRequests[WlSeat]): Proxy[WlKeyboard] =
     ClientRequests.construct(seat, 1, WlKeyboard, None, RequestArg.NewId)
 }

@@ -13,8 +13,13 @@ final class ClientConnection[F[_]](val underlying: CoreClientConnection)(using
   val display: Proxy[WlDisplay] = underlying.display
   def tryFlush: F[TryFlushResult] =
     F.delay(underlying.tryFlush())
-  val defaultQueue: Queue[F] = new Queue(underlying.defaultQueue)
-  def prepareRead: Resource[F, Option[Read[F]]] = defaultQueue.prepareRead
+  val defaultQueue: EventQueue[F] = new EventQueue(underlying.defaultQueue)
+  def prepareRead: Resource[F, Option[PreparedRead[F]]] =
+    defaultQueue.prepareRead
+  def newEventQueue: Resource[F, EventQueue[F]] =
+    Resource
+      .fromAutoCloseable(F.delay(underlying.newEventQueue()))
+      .map(new EventQueue(_))
 }
 
 object ClientConnection {
