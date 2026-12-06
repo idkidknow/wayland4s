@@ -28,7 +28,10 @@ private[internal] trait PlatformAPI {
   /** `struct wl_display *` */
   type WlDisplay <: WlProxy
 
-  def buildWlInterface(interface: ProtocolInterface): WlInterface
+  /** Populate only this interface and return interface dependencies. */
+  def populateWlInterface(interface: ProtocolInterface)(using
+      Allocator
+  ): Vector[ProtocolInterface]
 
   extension (args: WlArgumentArray) {
     def setInt(index: Int, value: Int): Unit
@@ -53,9 +56,15 @@ private[internal] trait PlatformAPI {
 
   type Allocator <: AnyRef
   extension (memory: Allocator) {
+    def allocateWlInterface(): WlInterface
     def allocateWlArgumentArray(count: Int): WlArgumentArray
     def utf8(value: String | Null): CString | Null
   }
+
+  /** Long-lived allocations. The owner must retain the allocator while its
+   *  memory is in use.
+   */
+  def autoAllocator(owner: AnyRef): Allocator
 
   /** Allocations are scoped to this call and its thread. */
   def withMemory[A](use: Allocator => A): A

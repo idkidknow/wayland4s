@@ -35,18 +35,18 @@ private[internal] object Platform extends PlatformAPI {
   def wlDisplayDisconnect(display: WlDisplay): Unit =
     c.wl_display_disconnect(display)
 
-  def buildWlInterface(interface: ProtocolInterface): WlInterface = {
-    val arena = Arena.ofAuto()
+  def populateWlInterface(
+      interface: ProtocolInterface
+  )(using arena: Allocator): Vector[ProtocolInterface] = {
+    val dependencies = Vector.newBuilder[ProtocolInterface]
 
     def types(targets: Vector[Option[ProtocolInterface]]): MemorySegment = {
       if (targets.isEmpty) return MemorySegment.NULL
       val array = arena.allocate(ValueLayout.ADDRESS, targets.size)
-      for ((target, i) <- targets.zipWithIndex)
-        array.setAtIndex(
-          ValueLayout.ADDRESS,
-          i,
-          target.fold(MemorySegment.NULL)(_.native),
-        )
+      for (case (Some(other), i) <- targets.zipWithIndex) {
+        array.setAtIndex(ValueLayout.ADDRESS, i, other.nativeUninitialized)
+        dependencies += other
+      }
       array
     }
 
@@ -63,22 +63,25 @@ private[internal] object Platform extends PlatformAPI {
       array
     }
 
-    val ptr = wl_interface.allocate(arena)
+    val ptr = interface.nativeUninitialized
     wl_interface.name(ptr, arena.allocateFrom(interface.name))
     wl_interface.version(ptr, interface.version)
     wl_interface.method_count(ptr, interface.requests.size)
     wl_interface.methods(ptr, messages(interface.requests))
     wl_interface.event_count(ptr, interface.events.size)
     wl_interface.events(ptr, messages(interface.events))
-    ptr
+    dependencies.result()
   }
 
   opaque type Allocator <: AnyRef = Arena
+
+  def autoAllocator(owner: AnyRef): Allocator = Arena.ofAuto()
 
   def withMemory[A](use: Allocator => A): A =
     Using.resource(Arena.ofConfined())(use)
 
   extension (arena: Allocator) {
+    def allocateWlInterface(): WlInterface = wl_interface.allocate(arena)
     def allocateWlArgumentArray(count: Int): WlArgumentArray =
       wl_argument.allocateArray(count, arena)
     def utf8(value: String | Null): CString | Null =

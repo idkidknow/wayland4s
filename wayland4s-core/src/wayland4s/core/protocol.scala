@@ -1,8 +1,28 @@
 package wayland4s.core
 
+import wayland4s.core.internal.allocateWlInterface
+
+import scala.collection.mutable
+
 trait ProtocolInterface {
-  private[core] final lazy val native: internal.WlInterface =
-    internal.buildWlInterface(this)
+  // Split allocation and population to break circular references.
+  private lazy val allocator = internal.autoAllocator(this)
+  private[core] final lazy val nativeUninitialized: internal.WlInterface =
+    allocator.allocateWlInterface()
+
+  private lazy val nativeDependencies =
+    internal.populateWlInterface(this)(using allocator)
+
+  private[core] final lazy val native: internal.WlInterface = {
+    val seen = mutable.Set.empty[internal.WlInterface]
+    val pending = mutable.Stack[ProtocolInterface](this)
+    while (pending.nonEmpty) {
+      val next = pending.pop()
+      if (seen.add(next.nativeUninitialized))
+        next.nativeDependencies.foreach(pending.push(_))
+    }
+    nativeUninitialized
+  }
 
   def name: String
   def version: Int

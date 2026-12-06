@@ -36,10 +36,10 @@ private[internal] object Platform extends PlatformAPI {
   def wlDisplayDisconnect(display: WlDisplay): Unit =
     wl.wl_display_disconnect(display)
 
-  private lazy val interfaceCleaner = java.lang.ref.Cleaner.create()
-
-  def buildWlInterface(interface: ProtocolInterface): WlInterface = {
-    given zone: Zone = Zone.open()
+  def populateWlInterface(
+      interface: ProtocolInterface
+  )(using Allocator): Vector[ProtocolInterface] = {
+    val dependencies = Vector.newBuilder[ProtocolInterface]
 
     def types(
         targets: Vector[Option[ProtocolInterface]]
@@ -47,7 +47,12 @@ private[internal] object Platform extends PlatformAPI {
       if (targets.isEmpty) return null
       val array = alloc[WlInterface](targets.size)
       for ((target, i) <- targets.zipWithIndex)
-        array(i) = target.map(_.native).orNull
+        target match {
+          case Some(other) =>
+            array(i) = other.nativeUninitialized
+            dependencies += other
+          case None => array(i) = null
+        }
       array
     }
 
@@ -64,31 +69,39 @@ private[internal] object Platform extends PlatformAPI {
       array
     }
 
-    var ready = false
-    try {
-      val ptr = wl_interface(
-        toCString(interface.name, UTF_8),
-        interface.version,
-        interface.requests.size,
-        messages(interface.requests),
-        interface.events.size,
-        messages(interface.events),
-      )
-      if (scala.scalanative.meta.LinktimeInfo.isWeakReferenceSupported)
-        interfaceCleaner.register(interface, () => zone.close())
-      ready = true
-      ptr
-    } finally if (!ready) zone.close()
+    val ptr: WlInterface = interface.nativeUninitialized
+    val entry = !ptr
+    entry.name = toCString(interface.name, UTF_8)
+    entry.version = interface.version
+    entry.method_count = interface.requests.size
+    entry.methods = messages(interface.requests)
+    entry.event_count = interface.events.size
+    entry.events = messages(interface.events)
+    dependencies.result()
   }
 
   private inline def cast[A](p: Ptr[?]): Ptr[A] = p.asInstanceOf[Ptr[A]]
 
   opaque type Allocator <: AnyRef = Zone
 
+  private lazy val allocatorCleaner = java.lang.ref.Cleaner.create()
+
+  def autoAllocator(owner: AnyRef): Allocator = {
+    val zone = Zone.open()
+    var ready = false
+    try {
+      if (scala.scalanative.meta.LinktimeInfo.isWeakReferenceSupported)
+        allocatorCleaner.register(owner, () => zone.close())
+      ready = true
+      zone
+    } finally if (!ready) zone.close()
+  }
+
   def withMemory[A](use: Allocator => A): A =
     Zone.acquire(use)
 
   extension (zone: Allocator) {
+    def allocateWlInterface(): WlInterface = wl_interface()(using zone)
     def allocateWlArgumentArray(count: Int): WlArgumentArray =
       alloc[wl_argument](count)(using zone)
     def utf8(value: String | Null): CString | Null =
