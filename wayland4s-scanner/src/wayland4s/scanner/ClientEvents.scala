@@ -1,5 +1,6 @@
 package wayland4s.scanner
 
+import RuntimeRefs.*
 import scala.meta.*
 import scala.meta.dialects.Scala3
 import ScalaSource.*
@@ -28,7 +29,7 @@ private[scanner] object ClientEvents {
     a.kind match {
       case ValueType.Int(ref) => integer(ref)
       case ValueType.Uint(ref) => integer(ref)
-      case ValueType.Fixed => q"Fixed.fromBits(args.int($slot))"
+      case ValueType.Fixed => q"${Fixed.term}.fromBits(args.int($slot))"
       case ValueType.Fd => q"args.fd($slot)"
       case ValueType.String(nullable) =>
         maybeNull(q"args.string($slot)", nullable)
@@ -61,10 +62,11 @@ private[scanner] object ClientEvents {
         mod"""@_root_.scala.annotation.nowarn("cat=deprecation")"""
       )
       .toList
+    val eventParent = parent(t"${RuntimeRefs.ClientEvent}[${i.name}]")
     List(
-      q"sealed trait Event extends ClientEvent[${i.name}]",
+      q"sealed trait Event extends $eventParent",
       q"object Event { ..$classes }",
-      q"..$mods def decode(opcode: Int, args: EventArgsReader): Event = opcode match { ..case $cases }",
+      q"..$mods def decode(opcode: Int, args: $EventArgsReader): Event = opcode match { ..case $cases }",
     )
   }
 }

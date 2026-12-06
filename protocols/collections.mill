@@ -1,0 +1,114 @@
+package build.protocols
+
+import build.WaylandPlatformModule
+import java.security.MessageDigest
+import java.util.HexFormat
+import mill.*
+
+/** `id` is the public package suffix under `wayland4s.protocols`. Keep it
+ *  stable when upstream moves the XML. `imports` names the protocol IDs whose
+ *  interfaces or enums this XML references directly.
+ */
+final case class ProtocolSpec(
+    id: String,
+    path: String,
+    imports: String*
+)
+
+trait ProtocolCollection extends Module { collection =>
+  def archiveUrl: String
+  def sha256: String
+  def catalog: Seq[ProtocolSpec]
+
+  def supersededXMLPaths: Set[String] = Set.empty
+  def dependencies: Seq[ProtocolCollection] = Seq.empty
+
+  def upstream = Task {
+    val archive = Task.dest / "archive"
+    os.proc(
+      "curl",
+      "--fail",
+      "--silent",
+      "--show-error",
+      "--location",
+      "--retry",
+      "2",
+      "--output",
+      archive,
+      archiveUrl,
+    ).call(env = Task.env, propagateEnv = false)
+    val digest = HexFormat
+      .of()
+      .formatHex(
+        MessageDigest.getInstance("SHA-256").digest(os.read.bytes(archive))
+      )
+    require(
+      digest == sha256,
+      s"SHA-256 mismatch for $archiveUrl: expected $sha256, got $digest",
+    )
+    val root = Task.dest / "upstream"
+    os.makeDir(root)
+    os.proc("tar", "-xf", archive, "--strip-components=1", "-C", root)
+      .call(env = Task.env, propagateEnv = false)
+    PathRef(root)
+  }
+
+  private lazy val byId = catalog.map(p => p.id -> p).toMap
+
+  def checkedUpstream = Task {
+    val root = upstream().path
+    val actual = os
+      .walk(root)
+      .filter(_.ext == "xml")
+      .map(_.relativeTo(root).toString)
+      .toSet
+    val paths = catalog.map(_.path).toSet
+    val known = paths ++ supersededXMLPaths
+    require(
+      byId.size == catalog.size && paths.size == catalog.size,
+      "duplicate protocol in catalog",
+    )
+    require(
+      paths.intersect(supersededXMLPaths).isEmpty,
+      "catalog contains a superseded XML path",
+    )
+    require(
+      actual == known,
+      s"Unlisted XML: ${actual.diff(known).toSeq.sorted.mkString(", ")}. Missing XML: ${known.diff(actual).toSeq.sorted.mkString(", ")}.",
+    )
+    upstream()
+  }
+
+  trait Binding extends Cross.Module[String] with ProtocolBindings {
+    private def spec = byId(crossValue)
+    def xml = Task { PathRef(checkedUpstream().path / os.RelPath(spec.path)) }
+    def corePackage = s"wayland4s.protocols.${spec.id}"
+    def catsObjectName = "syntax"
+    override def importProtocols = spec.imports.map { id =>
+      (collection +: dependencies)
+        .find(_.byId.contains(id))
+        .getOrElse(
+          throw new IllegalArgumentException(
+            s"${spec.id} imports unknown protocol $id"
+          )
+        )
+        .bindings(id)
+    }
+  }
+
+  object bindings extends Cross[Binding](catalog.map(_.id))
+
+  def coreSources = Task {
+    Task.sequence(catalog.map(p => bindings(p.id).coreBindings))()
+  }
+  def catsSources = Task {
+    Task.sequence(catalog.map(p => bindings(p.id).catsBindings))()
+  }
+}
+
+trait ProtocolLibrary extends WaylandPlatformModule {
+  def protocolSources: T[Seq[PathRef]]
+  override def generatedSources = Task {
+    super.generatedSources() ++ protocolSources()
+  }
+}

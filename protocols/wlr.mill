@@ -1,0 +1,55 @@
+package build.protocols
+
+trait WlrProtocols extends ProtocolCollection {
+  private val revision = "1106a4a1c57562ddd438c547da4c0d6dc150d624"
+  def archiveUrl =
+    s"https://gitlab.freedesktop.org/wlroots/wlr-protocols/-/archive/$revision/wlr-protocols-$revision.tar.gz"
+  def sha256 =
+    "5fde895a8779d0b3f2e9262881ae744cd9da1aab124e83dc4aeac9b836da10e7"
+
+  override def dependencies = Seq(build.protocols.official)
+
+  def catalog = Seq(
+    ProtocolSpec(
+      "wlr.data_control.v1",
+      "unstable/wlr-data-control-unstable-v1.xml",
+    ),
+    ProtocolSpec(
+      "wlr.export_dmabuf.v1",
+      "unstable/wlr-export-dmabuf-unstable-v1.xml",
+    ),
+    ProtocolSpec(
+      "wlr.foreign_toplevel_management.v1",
+      "unstable/wlr-foreign-toplevel-management-unstable-v1.xml",
+    ),
+    ProtocolSpec(
+      "wlr.gamma_control.v1",
+      "unstable/wlr-gamma-control-unstable-v1.xml",
+    ),
+    ProtocolSpec(
+      "wlr.input_inhibitor.v1",
+      "unstable/wlr-input-inhibitor-unstable-v1.xml",
+    ),
+    ProtocolSpec(
+      "wlr.layer_shell.v1",
+      "unstable/wlr-layer-shell-unstable-v1.xml",
+      "xdg.shell",
+    ),
+    ProtocolSpec(
+      "wlr.output_management.v1",
+      "unstable/wlr-output-management-unstable-v1.xml",
+    ),
+    ProtocolSpec(
+      "wlr.output_power_management.v1",
+      "unstable/wlr-output-power-management-unstable-v1.xml",
+    ),
+    ProtocolSpec(
+      "wlr.screencopy.v1",
+      "unstable/wlr-screencopy-unstable-v1.xml",
+    ),
+    ProtocolSpec(
+      "wlr.virtual_pointer.v1",
+      "unstable/wlr-virtual-pointer-unstable-v1.xml",
+    ),
+  )
+}

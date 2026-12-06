@@ -1,5 +1,6 @@
 package wayland4s.scanner
 
+import RuntimeRefs.*
 import scala.meta.*
 import scala.meta.dialects.Scala3
 
@@ -18,8 +19,8 @@ private[scanner] object CatsRequests {
       }
 
     List(
-      adapters(t"CreationRequests[F, $t]", constructors),
-      adapters(t"Requests[F, $t]", ordinary),
+      adapters(t"$CatsCreationRequests[F, $t]", constructors),
+      adapters(t"${RuntimeRefs.CatsRequests}[F, $t]", ordinary),
     ).flatten
   }
 
@@ -33,11 +34,7 @@ private[scanner] object CatsRequests {
     ScalaSource(
       pkg.ref,
       target.protocol.copyright,
-      List(
-        q"import _root_.wayland4s.cats.CreationRequests",
-        q"import _root_.wayland4s.cats.Requests",
-        q"object $objectName { ..$extensions }",
-      ),
+      List(q"object $objectName { ..$extensions }"),
     )
   }
 }

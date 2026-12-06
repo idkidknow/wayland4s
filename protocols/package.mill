@@ -3,35 +3,6 @@ package build.protocols
 import build.`wayland4s-scanner` as scanner
 import mill.*
 
-trait ProtocolBindings extends Module {
-  def xml: T[PathRef]
-  def corePackage: String
-  def catsPackage: String = corePackage
-  def catsObjectName: String
-  def scannerArgs: Seq[String] = Seq.empty
-
-  def coreBindings = Task { generate("core", "--package", corePackage)() }
-
-  def catsBindings = Task {
-    generate(
-      "cats",
-      "--package",
-      catsPackage,
-      "--core-package",
-      corePackage,
-      "--object-name",
-      catsObjectName,
-    )()
-  }
-
-  private def generate(args: String*): Task[PathRef] = Task.Anon {
-    val output = Task.dest / "Bindings.scala"
-    val files = Seq("--output", output.toString, xml().path.toString)
-    scanner.runner().run(args ++ scannerArgs ++ files)
-    PathRef(Task.dest)
-  }
-}
-
 object wayland extends ProtocolBindings {
   def xml = Task { scanner.bundledProtocol() }
   def corePackage = "wayland4s.core.client.protocol"
@@ -39,3 +10,7 @@ object wayland extends ProtocolBindings {
   def catsObjectName = "protocol"
   override def scannerArgs = Seq("--no-import-core")
 }
+
+object official extends OfficialProtocols
+
+object wlr extends WlrProtocols

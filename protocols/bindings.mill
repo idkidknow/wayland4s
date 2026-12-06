@@ -1,0 +1,47 @@
+package build.protocols
+
+import build.`wayland4s-scanner` as scanner
+import mill.*
+
+trait ProtocolBindings extends Module {
+  def xml: T[PathRef]
+  def corePackage: String
+  def catsPackage: String = corePackage
+  def catsObjectName: String
+  def scannerArgs: Seq[String] = Seq.empty
+
+  def importProtocols: Seq[ProtocolBindings] = Seq.empty
+
+  def coreBindings = Task {
+    generate(corePackage, "bindings.scala", "core", "--package", corePackage)()
+  }
+
+  def catsBindings = Task {
+    generate(
+      catsPackage,
+      s"$catsObjectName.scala",
+      "cats",
+      "--package",
+      catsPackage,
+      "--core-package",
+      corePackage,
+      "--object-name",
+      catsObjectName,
+    )()
+  }
+
+  private def generate(
+      pkg: String,
+      filename: String,
+      args: String*
+  ): Task[PathRef] = Task.Anon {
+    val output = Task.dest / os.RelPath(pkg.replace('.', '/')) / filename
+    val importedXml = Task.sequence(importProtocols.map(_.xml))()
+    val imports = importProtocols.zip(importedXml).flatMap { (binding, xml) =>
+      Seq("--import-protocol", s"${xml.path}=${binding.corePackage}")
+    }
+    val files = Seq("--output", output.toString, xml().path.toString)
+    scanner.runner().run(args ++ scannerArgs ++ imports ++ files)
+    PathRef(Task.dest)
+  }
+}

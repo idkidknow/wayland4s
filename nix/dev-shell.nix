@@ -15,7 +15,6 @@
 
           pkg-config
           wayland-scanner
-          wayland-protocols
         ];
 
         buildInputs = with pkgs; [

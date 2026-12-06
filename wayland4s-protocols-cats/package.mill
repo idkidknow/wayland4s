@@ -1,0 +1,19 @@
+package build.`wayland4s-protocols-cats`
+
+import build.WaylandNativeModule
+import build.protocols.ProtocolLibrary
+import build.protocols.official
+
+trait BindingsModule extends ProtocolLibrary {
+  def protocolSources = official.catsSources
+}
+
+object jvm extends BindingsModule {
+  def moduleDeps =
+    Seq(build.`wayland4s-cats`.jvm, build.`wayland4s-protocols`.jvm)
+}
+
+object native extends BindingsModule with WaylandNativeModule {
+  def moduleDeps =
+    Seq(build.`wayland4s-cats`.native, build.`wayland4s-protocols`.native)
+}
