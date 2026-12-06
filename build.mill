@@ -126,6 +126,15 @@ object `wayland4s-cats` extends Module {
   }
 }
 
+object `wayland4s-scanner` extends ScalaModule {
+  def mvnDeps = Seq(
+    mvn"org.scala-lang.modules::scala-xml:2.5.0",
+    mvn"org.typelevel::cats-core:2.13.0",
+    mvn"com.fasterxml.woodstox:woodstox-core:7.3.0",
+  )
+  def scalaVersion = `wayland4s-core`.jvm.scalaVersion()
+}
+
 val exampleNames = BuildCtx.watchValue {
   os.list(moduleDir / "example").filter(os.isDir(_)).map(_.last).sorted
 }
