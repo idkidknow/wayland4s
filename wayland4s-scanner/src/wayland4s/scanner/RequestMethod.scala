@@ -1,0 +1,66 @@
+package wayland4s.scanner
+
+import scala.meta.*
+import scala.meta.dialects.Scala3
+import ScalaSource.*
+
+private[scanner] object RequestMethod {
+  private def encode(a: Argument[RequestArgType]): List[Term] = {
+    val n = a.name
+    def optional(nullable: Boolean): Term =
+      if (nullable) n else q"Some($n)"
+    def bits(ref: Option[QualifiedName]): Term =
+      if (ref.isDefined) q"$n.bits" else n
+    a.kind match {
+      case ValueType.Int(ref) => List(q"RequestArg.SInt(${bits(ref)})")
+      case ValueType.Uint(ref) => List(q"RequestArg.UInt(${bits(ref)})")
+      case ValueType.Fixed => List(q"RequestArg.Fixed($n.bits)")
+      case ValueType.Fd => List(q"RequestArg.Fd($n)")
+      case ValueType.String(nullable) =>
+        List(q"RequestArg.Str(${optional(nullable)})")
+      case ValueType.Array(nullable) =>
+        List(q"RequestArg.Arr(${optional(nullable)})")
+      case ValueType.Object(_, nullable) =>
+        List(q"RequestArg.Obj(${optional(nullable)})")
+      case Constructor.Dynamic =>
+        List(
+          q"RequestArg.Str(Some(__interface.name))",
+          q"RequestArg.UInt(__version)",
+          q"RequestArg.NewId",
+        )
+      case Constructor.Static(_) => List(q"RequestArg.NewId")
+    }
+  }
+
+  def synchronous(
+      owner: Type.Name,
+      request: ClientRequest,
+      opcode: Int,
+  ): Stat = {
+    val m = request.message
+    val result = request.constructor.fold[Type](t"Unit")(c =>
+      t"Proxy[${ArgumentType.created(c)}]"
+    )
+    val args = m.args.flatMap(encode)
+    val slot = Lit.Int(opcode)
+    val body = request.constructor match {
+      case None => q"ClientRequests.send(__self, $slot, ..$args)"
+      case Some(Constructor.Static(ref)) =>
+        q"ClientRequests.construct(__self, $slot, ${ref.term}, None, ..$args)"
+      case Some(Constructor.Dynamic) =>
+        q"ClientRequests.construct(__self, $slot, __interface, Some(__version), ..$args)"
+    }
+    val receiver =
+      if (request.constructor.isDefined) t"CreationRequests[$owner]"
+      else t"Proxy[$owner]"
+    val mods = deprecated(m.xml.deprecatedSince)
+    val tparams = Option
+      .when(request.constructor.contains(Constructor.Dynamic))(tparam"J")
+      .toList
+    val method =
+      q"..$mods def ${request.name}[..$tparams](..${request.params}): $result = $body"
+    val documented = method.copyWithComments(begComment = messageDoc(m.xml))
+    q"extension (__self: $receiver) { $documented }"
+  }
+
+}

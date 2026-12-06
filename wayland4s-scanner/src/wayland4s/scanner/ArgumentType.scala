@@ -3,15 +3,29 @@ package wayland4s.scanner
 import scala.meta.*
 
 private[scanner] object ArgumentType {
+  def created(target: Constructor): Type = target match {
+    case Constructor.Dynamic => t"J"
+    case Constructor.Static(ref) => ref.tpe
+  }
+
+  def requestParameters(arg: Argument[RequestArgType]): List[Term.Param] =
+    arg.kind match {
+      case Constructor.Dynamic =>
+        List(param"__interface: ClientInterface[J]", param"__version: Int")
+      case Constructor.Static(_) => Nil
+      case kind: ValueType =>
+        List(param"${arg.name}: ${scalaType(kind, event = false)}")
+    }
+
   def eventField(arg: Argument[EventArgType]): Term.Param = {
     val tpe = arg.kind match {
       case Constructor.Static(ref) => t"Proxy[${ref.tpe}]"
-      case kind: ValueType => scalaType(kind)
+      case kind: ValueType => scalaType(kind, event = true)
     }
     param"${arg.name}: $tpe"
   }
 
-  private def scalaType(kind: ValueType): Type = {
+  private def scalaType(kind: ValueType, event: Boolean): Type = {
     def integer(ref: Option[QualifiedName]): Type =
       ref.fold[Type](t"Int")(_.tpe)
     def optional(base: Type, nullable: Boolean): Type =
@@ -21,13 +35,13 @@ private[scanner] object ArgumentType {
       case ValueType.Int(ref) => integer(ref)
       case ValueType.Uint(ref) => integer(ref)
       case ValueType.Fixed => t"Fixed"
-      case ValueType.Fd => t"ReceivedFd"
+      case ValueType.Fd => if (event) t"ReceivedFd" else t"Int"
       case ValueType.String(nullable) => optional(t"String", nullable)
       case ValueType.Array(nullable) =>
         optional(t"IArray[Byte]", nullable)
-      case ValueType.Object(ref, _) =>
+      case ValueType.Object(ref, nullable) =>
         val proxy = ref.fold[Type](t"Proxy[?]")(r => t"Proxy[${r.tpe}]")
-        t"Option[$proxy]"
+        optional(proxy, event || nullable)
     }
   }
 }

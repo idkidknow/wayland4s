@@ -98,7 +98,7 @@ private[scanner] object ClientGenerator {
     val obj = Term.Name(t.value)
     val eventType = Type.Select(obj, Type.Name("Event"))
     val marker = q"sealed trait $t extends Emits[$eventType]"
-    val requests = bound.requests.map(message)
+    val requests = bound.requests.map(r => message(r.message))
     val events = bound.events.map(e => message(e.message))
     val fields = List(
       q"val frozen = ${Lit.Boolean(i.frozen.exists(_.value))}",
@@ -110,7 +110,10 @@ private[scanner] object ClientGenerator {
     val members =
       fields ++ bound.enums.flatMap(enumeration) ++ ClientEvents.members(
         bound
-      )
+      ) ++
+        bound.requests.zipWithIndex.map((m, opcode) =>
+          RequestMethod.synchronous(t, m, opcode)
+        )
     List(
       marker.copyWithComments(begComment =
         documentation(docText(i.description))

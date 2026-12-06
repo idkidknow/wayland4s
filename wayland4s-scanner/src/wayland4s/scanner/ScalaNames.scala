@@ -63,12 +63,30 @@ private[scanner] object ScalaNames {
     "toString",
     "wait",
   )
+  private val proxyMembers = inherited ++ Set(
+    "connection",
+    "interface",
+    "token",
+    "queue",
+    "proxy",
+    "run",
+    "id",
+    "version",
+    "destroyLocal",
+    "requests",
+    "target",
+    "createOn",
+    "runCreation",
+  )
+
   // global_remove -> globalRemove
   // to_string -> toString_
-  def term(name: xml.Name): Checked[Term.Name] =
+  def term(name: xml.Name): Checked[Term.Name] = term(name, inherited)
+  def requestName(name: xml.Name): Checked[Term.Name] = term(name, proxyMembers)
+  private def term(name: xml.Name, reserved: Set[String]): Checked[Term.Name] =
     stem(name).map { n =>
       val word = n.take(1).toLowerCase(java.util.Locale.ROOT) + n.drop(1)
-      Term.Name(if (inherited(word)) word + "_" else word)
+      Term.Name(if (reserved(word)) word + "_" else word)
     }
 
   private val reservedTypes = Set(

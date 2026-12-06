@@ -45,6 +45,13 @@ private[scanner] final case class ClientMessage[
     args: List[Argument[K]],
 )
 
+private[scanner] final case class ClientRequest(
+    name: Term.Name,
+    message: ClientMessage[Request, RequestArgType],
+    params: List[Term.Param],
+    constructor: Option[Constructor],
+)
+
 private[scanner] final case class ClientEvent(
     name: Type.Name,
     message: ClientMessage[Event, EventArgType],
@@ -59,7 +66,7 @@ private[scanner] final case class ClientEnum(
 private[scanner] final case class ClientInterface(
     xml: Interface,
     name: Type.Name,
-    requests: List[ClientMessage[Request, RequestArgType]],
+    requests: List[ClientRequest],
     events: List[ClientEvent],
     enums: List[ClientEnum],
 )

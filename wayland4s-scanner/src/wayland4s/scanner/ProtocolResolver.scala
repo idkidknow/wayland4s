@@ -82,7 +82,7 @@ private[scanner] object ProtocolResolver {
         i.enums.toList.traverse(e => scoped(e.name.value)(enumeration(e)))
       scoped(i.name.value)(
         (
-          requests,
+          requests.andThen(rs => scoped("requests")(named(rs)(_.name))),
           events.andThen(es => scoped("events")(named(es)(_.name))),
           enums.andThen(es => scoped("enums")(named(es)(_.name))),
         ).mapN(ClientInterface(i, binding.symbol.name, _, _, _))
@@ -97,15 +97,27 @@ private[scanner] object ProtocolResolver {
         .mapN(ClientEnum(e, _, _))
     }
 
-    private def request(
-        i: Interface,
-        m: Request,
-    ): Checked[ClientMessage[Request, RequestArgType]] =
-      arguments(i, m)(ref =>
+    private def request(i: Interface, m: Request): Checked[ClientRequest] = {
+      val message = arguments(i, m)(ref =>
         ref
           .fold[Constructor](Constructor.Dynamic)(Constructor.Static(_))
           .validNec
       )
+      (ScalaNames.requestName(m.name), message).tupled.andThen { (name, msg) =>
+        val ids = msg.args.collect { case Argument(_, _, target: Constructor) =>
+          target
+        }
+        val constructor = ids match {
+          case Nil => Option.empty[Constructor].validNec
+          case id :: Nil => Some(id).validNec
+          case _ => "multiple request new_ids".invalidNec
+        }
+        val params = msg.args.flatMap(ArgumentType.requestParameters)
+        (constructor, named(params)(_.name)).mapN((c, ps) =>
+          ClientRequest(name, msg, ps, c)
+        )
+      }
+    }
 
     private def event(i: Interface, m: Event): Checked[ClientEvent] = {
       val message = arguments(i, m)(ref =>
