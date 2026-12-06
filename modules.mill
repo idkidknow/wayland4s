@@ -6,7 +6,7 @@ import mill.scalalib.PlatformScalaModule
 import mill.scalanativelib.ScalaNativeModule
 import mill.scalanativelib.api.ReleaseMode
 
-val projectScalaVersion = "3.10.1"
+val projectScalaVersion = "3.9.0"
 
 trait WaylandPlatformModule extends PlatformScalaModule with ScalafixModule {
   def scalaVersion = projectScalaVersion
