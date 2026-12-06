@@ -8,6 +8,9 @@ final class EventArgsReader private[client] (args: Array[EventArg]) {
   def array(index: Int): Option[IArray[Byte]] =
     args(index).asInstanceOf[EventArg.Arr].value
 
+  def obj(index: Int): Option[Proxy[?]] =
+    args(index).asInstanceOf[EventArg.Obj].value
+
   /** The queue holds this descriptor until the handler returns or claims it. */
   def fd(index: Int): ReceivedFd = args(index).asInstanceOf[EventArg.Fd].value
 }
