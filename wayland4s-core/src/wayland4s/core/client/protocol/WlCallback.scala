@@ -4,7 +4,7 @@ import wayland4s.core.ArgType.*
 import wayland4s.core.Message
 import wayland4s.core.client.*
 
-sealed trait WlCallback
+sealed trait WlCallback extends Emits[WlCallback.Event]
 object WlCallback extends ClientInterface[WlCallback] {
   val name = "wl_callback"
   val version = 1

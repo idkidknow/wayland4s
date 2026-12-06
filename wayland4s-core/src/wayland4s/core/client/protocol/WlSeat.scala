@@ -7,11 +7,12 @@ import wayland4s.core.client.ClientEvent
 import wayland4s.core.client.ClientInterface
 import wayland4s.core.client.ClientRequests
 import wayland4s.core.client.CreationRequests
+import wayland4s.core.client.Emits
 import wayland4s.core.client.EventArgsReader
 import wayland4s.core.client.Proxy
 import wayland4s.core.client.RequestArg
 
-sealed trait WlSeat
+sealed trait WlSeat extends Emits[WlSeat.Capabilities]
 object WlSeat extends ClientInterface[WlSeat] {
   val name = "wl_seat"
   val version = 1

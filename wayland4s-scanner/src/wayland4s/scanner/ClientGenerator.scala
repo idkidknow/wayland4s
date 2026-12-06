@@ -2,6 +2,7 @@ package wayland4s.scanner
 
 import cats.data.NonEmptyList
 
+import wayland4s.scanner.xml.Message
 import wayland4s.scanner.xml.MessageType
 import wayland4s.scanner.xml.Protocol
 import scala.meta.*
@@ -21,11 +22,11 @@ private[scanner] object ClientGenerator {
       )
     }
 
-  private def argument(kind: ArgumentType): Term = {
+  private def argument(a: Argument[RequestArgType]): Term = {
     val argType = q"_root_.wayland4s.core.ArgType"
     def nullableFlag(nullable: Boolean): Term =
       q"nullable = ${Lit.Boolean(nullable)}"
-    kind match {
+    a.kind match {
       case ValueType.Int(_) => q"$argType.SInt"
       case ValueType.Uint(_) => q"$argType.UInt"
       case ValueType.Fixed => q"$argType.Fixed"
@@ -45,7 +46,7 @@ private[scanner] object ClientGenerator {
     }
   }
 
-  private def message(bound: ClientMessage): Term = {
+  private def message(bound: ClientMessage[Message, RequestArgType]): Term = {
     val m = bound.xml
     val args = bound.args.map(argument)
     val flags =
@@ -98,9 +99,10 @@ private[scanner] object ClientGenerator {
     val i = bound.xml
     val t = bound.name
     val obj = Term.Name(t.value)
-    val marker = q"sealed trait $t"
+    val eventType = Type.Select(obj, Type.Name("Event"))
+    val marker = q"sealed trait $t extends Emits[$eventType]"
     val requests = bound.requests.map(message)
-    val events = bound.events.map(message)
+    val events = bound.events.map(e => message(e.message))
     val fields = List(
       q"val frozen = ${Lit.Boolean(i.frozen.exists(_.value))}",
       q"val name = ${Lit.String(i.name.value)}",
@@ -108,12 +110,15 @@ private[scanner] object ClientGenerator {
       q"lazy val requests: Vector[Message] = Vector(..$requests)",
       q"lazy val events: Vector[Message] = Vector(..$events)",
     )
-    val members = fields ++ bound.enums.flatMap(enumeration)
+    val members =
+      fields ++ bound.enums.flatMap(enumeration) ++ ClientEvents.members(
+        bound
+      )
     List(
       marker.copyWithComments(begComment =
         documentation(docText(i.description))
       ),
-      q"object $obj extends ProtocolInterface { ..$members }",
+      q"object $obj extends ClientInterface[$t] { ..$members }",
     )
   }
 }

@@ -3,6 +3,7 @@ package wayland4s.scanner
 import wayland4s.scanner.xml.Copyright
 import wayland4s.scanner.xml.DeprecatedSince
 import wayland4s.scanner.xml.Description
+import wayland4s.scanner.xml.Message
 import wayland4s.scanner.xml.Since
 import wayland4s.scanner.xml.Summary
 import scala.meta.*
@@ -66,6 +67,17 @@ private[scanner] object ScalaSource {
     )
   }
 
+  def messageDoc(m: Message): Option[Tree.Comments] = {
+    val args = m.args.flatMap { a =>
+      val text = docText(a.description, a.summary)
+      Option.when(text.nonEmpty)(s"${a.name.value}: $text")
+    }
+    documentation(
+      (docText(m.description) +: args).filter(_.nonEmpty).mkString("\n"),
+      m.since.filter(_.value > 1),
+    )
+  }
+
   def deprecated(version: Option[DeprecatedSince]): List[Mod] =
     version.toList.map { v =>
       mod"@deprecated(${Lit.String(s"Deprecated by the protocol in version ${v.value}")}, ${Lit.String(v.value.toString)})"
@@ -77,7 +89,8 @@ private[scanner] object ScalaSource {
       members: List[Stat],
   ): Source = {
     val imports = List(
-      q"import _root_.wayland4s.core.*"
+      q"import _root_.wayland4s.core.*",
+      q"import _root_.wayland4s.core.client.*",
     )
     val copyrights =
       copyright

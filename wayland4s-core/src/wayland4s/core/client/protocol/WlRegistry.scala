@@ -4,7 +4,7 @@ import wayland4s.core.ArgType.*
 import wayland4s.core.Message
 import wayland4s.core.client.*
 
-sealed trait WlRegistry
+sealed trait WlRegistry extends Emits[WlRegistry.Event]
 object WlRegistry extends ClientInterface[WlRegistry] {
   val name = "wl_registry"
   val version = 1

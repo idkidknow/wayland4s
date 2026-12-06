@@ -8,7 +8,10 @@ import scala.meta.Type
 private[scanner] final case class QualifiedName(
     prefix: Term.Ref,
     name: Type.Name,
-)
+) {
+  def term: Term.Select = Term.Select(prefix, Term.Name(name.value))
+  def tpe: Type.Select = Type.Select(prefix, name)
+}
 
 private[scanner] final class PackageName private (parts: NonEmptyList[String]) {
   def ref: Term.Ref =
@@ -39,6 +42,31 @@ private[scanner] object ScalaNames {
 
   def enumEntryName(name: xml.Name): Checked[Term.Name] =
     stem(name).map(word => Term.Name(identifier(word)))
+
+  private val inherited = Set(
+    "productArity",
+    "productPrefix",
+    "productIterator",
+    "productElementNames",
+    "clone",
+    "eq",
+    "equals",
+    "finalize",
+    "getClass",
+    "hashCode",
+    "ne",
+    "notify",
+    "notifyAll",
+    "toString",
+    "wait",
+  )
+  // global_remove -> globalRemove
+  // to_string -> toString_
+  def term(name: xml.Name): Checked[Term.Name] =
+    stem(name).map { n =>
+      val word = n.take(1).toLowerCase(java.util.Locale.ROOT) + n.drop(1)
+      Term.Name(if (inherited(word)) word + "_" else word)
+    }
 
   private val reservedTypes = Set(
     "Proxy",

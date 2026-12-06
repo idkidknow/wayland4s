@@ -7,11 +7,12 @@ import wayland4s.core.ArgType.UInt
 import wayland4s.core.Message
 import wayland4s.core.client.ClientEvent
 import wayland4s.core.client.ClientInterface
+import wayland4s.core.client.Emits
 import wayland4s.core.client.EventArgsReader
 import wayland4s.core.client.Proxy
 import wayland4s.core.client.ReceivedFd
 
-sealed trait WlKeyboard
+sealed trait WlKeyboard extends Emits[WlKeyboard.Event]
 object WlKeyboard extends ClientInterface[WlKeyboard] {
   val name = "wl_keyboard"
   val version = 1
@@ -27,16 +28,16 @@ object WlKeyboard extends ClientInterface[WlKeyboard] {
 
   val NoKeymap = 0
   val XkbV1 = 1
-  final case class Keymap(format: Int, fd: ReceivedFd, size: Long)
-      extends ClientEvent[WlKeyboard]
+  sealed trait Event extends ClientEvent[WlKeyboard]
+  final case class Keymap(format: Int, fd: ReceivedFd, size: Long) extends Event
   final case class Enter(
       serial: Int,
       surface: Option[Proxy[?]],
       keys: IArray[Byte],
-  ) extends ClientEvent[WlKeyboard]
-  private case object Ignored extends ClientEvent[WlKeyboard]
+  ) extends Event
+  private case object Ignored extends Event
 
-  def decode(opcode: Int, args: EventArgsReader): ClientEvent[WlKeyboard] =
+  def decode(opcode: Int, args: EventArgsReader): Event =
     opcode match {
       case 0 =>
         Keymap(args.int(0), args.fd(1), Integer.toUnsignedLong(args.int(2)))

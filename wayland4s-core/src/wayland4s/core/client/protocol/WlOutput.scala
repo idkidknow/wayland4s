@@ -8,11 +8,12 @@ import wayland4s.core.client.ClientEvent
 import wayland4s.core.client.ClientInterface
 import wayland4s.core.client.ClientRequests
 import wayland4s.core.client.CreationRequests
+import wayland4s.core.client.Emits
 import wayland4s.core.client.EventArgsReader
 import wayland4s.core.client.Proxy
 import wayland4s.core.client.RequestArg
 
-sealed trait WlOutput
+sealed trait WlOutput extends Emits[WlOutput.Event]
 object WlOutput extends ClientInterface[WlOutput] {
   val name = "wl_output"
   val version = 4

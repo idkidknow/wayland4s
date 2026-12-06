@@ -11,10 +11,12 @@ import scala.meta.Type
 import wayland4s.scanner.xml.Arg
 import wayland4s.scanner.xml.Enum
 import wayland4s.scanner.xml.EnumRef
+import wayland4s.scanner.xml.Event
 import wayland4s.scanner.xml.Interface
 import wayland4s.scanner.xml.InterfaceRef
 import wayland4s.scanner.xml.Message
 import wayland4s.scanner.xml.Protocol
+import wayland4s.scanner.xml.Request
 
 private[scanner] type Checked[A] = ValidatedNec[String, A]
 
@@ -56,15 +58,15 @@ private[scanner] object ProtocolResolver {
     def interface(binding: Binding): Checked[ClientInterface] = {
       val i = binding.xml
       val requests =
-        i.requests.toList.traverse(m => scoped(m.name.value)(message(i, m)))
+        i.requests.toList.traverse(m => scoped(m.name.value)(request(i, m)))
       val events =
-        i.events.toList.traverse(m => scoped(m.name.value)(message(i, m)))
+        i.events.toList.traverse(m => scoped(m.name.value)(event(i, m)))
       val enums =
         i.enums.toList.traverse(e => scoped(e.name.value)(enumeration(e)))
       scoped(i.name.value)(
         (
           requests,
-          events,
+          events.andThen(es => scoped("events")(named(es)(_.name))),
           enums.andThen(es => scoped("enums")(named(es)(_.name))),
         ).mapN(ClientInterface(i, binding.symbol, _, _, _))
       )
@@ -78,7 +80,28 @@ private[scanner] object ProtocolResolver {
         .mapN(ClientEnum(e, _, _))
     }
 
-    private def message(i: Interface, m: Message): Checked[ClientMessage] = {
+    private def request(
+        i: Interface,
+        m: Request,
+    ): Checked[ClientMessage[Request, RequestArgType]] =
+      arguments(i, m)(ref =>
+        ref
+          .fold[Constructor](Constructor.Dynamic)(Constructor.Static(_))
+          .validNec
+      )
+
+    private def event(i: Interface, m: Event): Checked[ClientEvent] = {
+      val message = arguments(i, m)(ref =>
+        ref
+          .map(Constructor.Static.apply)
+          .toValidNec("libwayland needs an interface for an event new_id")
+      ).andThen(msg => named(msg.args)(_.name).as(msg))
+      (ScalaNames.typ(m.name), message).mapN(ClientEvent.apply)
+    }
+
+    private def arguments[M <: Message, N <: Constructor](i: Interface, m: M)(
+        newId: Option[Type.Name] => Checked[N]
+    ): Checked[ClientMessage[M, ValueType | N]] = {
       def interfaceRef(ref: InterfaceRef) = bindings
         .get(ref.name)
         .map(_.symbol)
@@ -99,24 +122,25 @@ private[scanner] object ProtocolResolver {
       }
       def resolve(
           kind: Arg.Type
-      ): Checked[ArgumentType] = kind match {
+      ): Checked[ValueType | N] = kind match {
         case Arg.Type.Int(ref) => ref.traverse(enumRef).map(ValueType.Int(_))
         case Arg.Type.Uint(ref) => ref.traverse(enumRef).map(ValueType.Uint(_))
         case Arg.Type.Object(ref, n) =>
           ref.traverse(interfaceRef).map(ValueType.Object(_, n.exists(_.value)))
         case Arg.Type.NewId(ref) =>
-          ref
-            .traverse(interfaceRef)
-            .map(
-              _.fold[Constructor](Constructor.Dynamic)(Constructor.Static(_))
-            )
+          ref.traverse(interfaceRef).andThen(newId)
         case Arg.Type.String(n) => ValueType.String(n.exists(_.value)).validNec
         case Arg.Type.Array(n) => ValueType.Array(n.exists(_.value)).validNec
         case Arg.Type.Fd => ValueType.Fd.validNec
         case Arg.Type.Fixed => ValueType.Fixed.validNec
       }
       m.args.toList
-        .traverse(a => scoped(a.name.value)(resolve(a.`type`)))
+        .traverse { a =>
+          scoped(a.name.value)(
+            (ScalaNames.term(a.name), resolve(a.`type`))
+              .mapN(Argument(a.name, _, _))
+          )
+        }
         .map(ClientMessage(m, _))
     }
   }

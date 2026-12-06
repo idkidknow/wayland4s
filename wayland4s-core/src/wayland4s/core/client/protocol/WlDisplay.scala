@@ -4,7 +4,7 @@ import wayland4s.core.ArgType.*
 import wayland4s.core.Message
 import wayland4s.core.client.*
 
-sealed trait WlDisplay
+sealed trait WlDisplay extends Emits[Nothing]
 object WlDisplay extends ClientInterface[WlDisplay] {
   val name = "wl_display"
   val version = 1
@@ -18,7 +18,7 @@ object WlDisplay extends ClientInterface[WlDisplay] {
   )
 
   // libwayland owns the display listener and handles its events internally.
-  def decode(opcode: Int, args: EventArgsReader): ClientEvent[WlDisplay] =
+  def decode(opcode: Int, args: EventArgsReader): Nothing =
     throw new IllegalStateException(
       "wl_display events are handled by libwayland"
     )

@@ -11,8 +11,8 @@ final class EventArgsReader private[client] (args: Array[EventArg]) {
   def array(index: Int): Option[IArray[Byte]] =
     args(index).asInstanceOf[EventArg.Arr].value
 
-  def obj(index: Int): Option[Proxy[?]] =
-    args(index).asInstanceOf[EventArg.Obj].value
+  def obj[I](index: Int): Option[Proxy[I]] =
+    args(index).asInstanceOf[EventArg.Obj].value.asInstanceOf[Option[Proxy[I]]]
 
   def newId[I](index: Int): Proxy[I] =
     args(index).asInstanceOf[EventArg.NewId].value.asInstanceOf[Proxy[I]]
