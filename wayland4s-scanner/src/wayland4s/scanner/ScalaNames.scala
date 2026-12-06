@@ -1,0 +1,82 @@
+package wayland4s.scanner
+
+import cats.data.NonEmptyList
+import cats.syntax.all.*
+import scala.meta.Term
+import scala.meta.Type
+
+private[scanner] final case class QualifiedName(
+    prefix: Term.Ref,
+    name: Type.Name,
+)
+
+private[scanner] final class PackageName private (parts: NonEmptyList[String]) {
+  def ref: Term.Ref =
+    parts.tail.foldLeft[Term.Ref](Term.Name(parts.head))(select)
+  private def select(prefix: Term.Ref, part: String): Term.Ref =
+    Term.Select(prefix, Term.Name(part))
+}
+
+private[scanner] object PackageName {
+  def parse(raw: String): Either[String, PackageName] =
+    NonEmptyList
+      .fromList(raw.split("\\.", -1).toList)
+      .filter(_.forall(_.matches("[a-zA-Z_][a-zA-Z0-9_]*")))
+      .map(new PackageName(_))
+      .toRight(s"invalid package: $raw")
+}
+
+private[scanner] object ScalaNames {
+  private def stem(name: xml.Name): Checked[String] = {
+    val word = name.value.split("_").map(_.capitalize).mkString
+    Option
+      .when(word.nonEmpty)(word)
+      .toValidNec(s"empty Scala name for '${name.value}'")
+  }
+
+  private def identifier(word: String): String =
+    if (word.headOption.exists(_.isDigit)) "_" + word else word
+
+  def enumEntryName(name: xml.Name): Checked[Term.Name] =
+    stem(name).map(word => Term.Name(identifier(word)))
+
+  private val reservedTypes = Set(
+    "Proxy",
+    "ClientInterface",
+    "Message",
+    "ClientEvent",
+    "Emits",
+    "EventOf",
+    "EventArgsReader",
+    "RequestArg",
+    "ClientRequests",
+    "CreationRequests",
+    "Fixed",
+    "Requests",
+    "ReceivedFd",
+    "EventQueue",
+    "IArray",
+    "Vector",
+    "Int",
+    "Option",
+    "Byte",
+    "String",
+    "Unit",
+    "Some",
+    "None",
+    "Boolean",
+    "Event",
+    "F",
+    "J",
+    "IllegalArgumentException",
+    "IllegalStateException",
+    "ProtocolInterface",
+  )
+  // wl_output -> WlOutput
+  // 42 -> _42
+  // message -> ProtocolMessage
+  def typ(name: xml.Name): Checked[Type.Name] =
+    stem(name).map { n =>
+      Type.Name(if (reservedTypes(n)) "Protocol" + n else identifier(n))
+    }
+}

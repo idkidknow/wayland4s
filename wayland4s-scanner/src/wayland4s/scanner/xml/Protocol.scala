@@ -42,7 +42,15 @@ final case class Interface(
     frozen: Option[Frozen],
     description: Option[Description],
     members: NonEmptyVector[Interface.Member],
-)
+) {
+  lazy val requests: Vector[Request] = members.toVector.collect {
+    case r: Request => r
+  }
+  lazy val events: Vector[Event] = members.toVector.collect { case e: Event =>
+    e
+  }
+  lazy val enums: Vector[Enum] = members.toVector.collect { case e: Enum => e }
+}
 object Interface extends Element[Interface]("interface") {
   type Member = Request | Event | Enum
   private def member(elem: Elem): Parsed[Member] =
