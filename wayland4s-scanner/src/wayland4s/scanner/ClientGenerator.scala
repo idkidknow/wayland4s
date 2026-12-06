@@ -9,15 +9,13 @@ import ScalaSource.*
 private[scanner] object ClientGenerator {
   def generate(
       target: ProtocolInput,
-      imports: List[ProtocolInput],
-  ): Checked[Source] =
-    ProtocolResolver.resolve(target, imports).map { interfaces =>
-      ScalaSource(
-        target.pkg.ref,
-        target.protocol.copyright,
-        interfaces.flatMap(interface),
-      )
-    }
+      interfaces: List[ClientInterface],
+  ): Source =
+    ScalaSource(
+      target.pkg.ref,
+      target.protocol.copyright,
+      interfaces.flatMap(interface),
+    )
 
   private def argument(a: Argument[RequestArgType]): Term = {
     val argType = q"_root_.wayland4s.core.ArgType"

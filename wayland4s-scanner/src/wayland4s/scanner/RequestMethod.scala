@@ -5,6 +5,46 @@ import scala.meta.dialects.Scala3
 import ScalaSource.*
 
 private[scanner] object RequestMethod {
+  private def result(request: ClientRequest): Type =
+    request.constructor.fold[Type](t"Unit")(c =>
+      t"Proxy[${ArgumentType.created(c)}]"
+    )
+
+  private def definition(
+      request: ClientRequest,
+      returnType: Type,
+      paramss: List[List[Term.Param]],
+      body: Term,
+      annotations: List[Mod] = Nil,
+  ): Defn.Def = {
+    val mods = annotations ++ deprecated(request.message.xml.deprecatedSince)
+    val tparams = Option
+      .when(request.constructor.contains(Constructor.Dynamic))(tparam"J")
+      .toList
+    val method =
+      q"..$mods def ${request.name}[..$tparams](...$paramss): $returnType = $body"
+    method.copyWithComments(begComment = messageDoc(request.message.xml))
+  }
+
+  def suspended(owner: xml.Name, request: ClientRequest): Defn.Def = {
+    val args = request.params.map(p => Term.Name(p.name.value))
+    val call =
+      if (request.constructor.contains(Constructor.Dynamic))
+        q"_.${request.name}[J](..$args)"
+      else q"_.${request.name}(..$args)"
+    val body =
+      if (request.constructor.isDefined) q"__self.runCreation($call)"
+      else q"__self.run($call)"
+    val targetName = Lit.String(s"${owner.value}_${request.name.value}")
+    definition(
+      request,
+      t"F[${result(request)}]",
+      Option.when(request.params.nonEmpty)(request.params).toList,
+      body,
+      List(mod"@_root_.scala.annotation.targetName($targetName)"),
+    )
+  }
+
   private def encode(a: Argument[RequestArgType]): List[Term] = {
     val n = a.name
     def optional(nullable: Boolean): Term =
@@ -38,9 +78,6 @@ private[scanner] object RequestMethod {
       opcode: Int,
   ): Stat = {
     val m = request.message
-    val result = request.constructor.fold[Type](t"Unit")(c =>
-      t"Proxy[${ArgumentType.created(c)}]"
-    )
     val args = m.args.flatMap(encode)
     val slot = Lit.Int(opcode)
     val body = request.constructor match {
@@ -53,14 +90,9 @@ private[scanner] object RequestMethod {
     val receiver =
       if (request.constructor.isDefined) t"CreationRequests[$owner]"
       else t"Proxy[$owner]"
-    val mods = deprecated(m.xml.deprecatedSince)
-    val tparams = Option
-      .when(request.constructor.contains(Constructor.Dynamic))(tparam"J")
-      .toList
     val method =
-      q"..$mods def ${request.name}[..$tparams](..${request.params}): $result = $body"
-    val documented = method.copyWithComments(begComment = messageDoc(m.xml))
-    q"extension (__self: $receiver) { $documented }"
+      definition(request, result(request), List(request.params), body)
+    q"extension (__self: $receiver) { $method }"
   }
 
 }

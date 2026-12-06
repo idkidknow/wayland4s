@@ -1,9 +1,11 @@
 package wayland4s.scanner
 
 import caseapp.ArgsName
-import caseapp.CaseApp
+import caseapp.Command
+import caseapp.CommandsEntryPoint
 import caseapp.HelpMessage
 import caseapp.ProgName
+import caseapp.Recurse
 import caseapp.RemainingArgs
 import caseapp.ValueDescription
 import cats.syntax.all.*
@@ -12,14 +14,16 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
 import scala.meta.Source
+import scala.meta.Term
 
-@ProgName("wayland4s-scanner")
+@ProgName("core")
 @ArgsName("PROTOCOL.xml")
-final case class ScannerOptions(
+@HelpMessage("Generate core client bindings.")
+final case class CoreOptions(
     @HelpMessage("Package of the generated code.")
     `package`: String,
-    @HelpMessage("Output path for wayland4s-core.")
-    coreOutput: String,
+    @HelpMessage("Path to the generated Scala file.")
+    output: String,
     @ValueDescription("XML=PACKAGE")
     @HelpMessage(
       "Resolve interfaces and enums from XML using existing bindings in PACKAGE. Repeat for each direct dependency."
@@ -31,8 +35,55 @@ final case class ScannerOptions(
     noImportCore: Boolean = false,
 )
 
-object Scanner extends CaseApp[ScannerOptions] {
-  def run(options: ScannerOptions, remaining: RemainingArgs): Unit = {
+@ProgName("cats")
+@ArgsName("PROTOCOL.xml")
+@HelpMessage("Generate Cats Effect extensions for core client bindings.")
+final case class CatsOptions(
+    @Recurse common: CoreOptions,
+    @HelpMessage("Package of the core bindings. Defaults to --package.")
+    corePackage: Option[String] = None,
+    @HelpMessage(
+      "Name of the object containing the extensions. Defaults to cats."
+    )
+    objectName: String = "cats",
+)
+
+object Scanner extends CommandsEntryPoint {
+  def progName = "wayland4s-scanner"
+  def commands = Seq(Core, Cats)
+
+  private object Core extends Command[CoreOptions] {
+    def run(options: CoreOptions, remaining: RemainingArgs): Unit =
+      generate(options, remaining) { (_, target, interfaces) =>
+        ClientGenerator.generate(target, interfaces)
+      }
+  }
+
+  private object Cats extends Command[CatsOptions] {
+    def run(options: CatsOptions, remaining: RemainingArgs): Unit = {
+      val name = options.objectName
+      if (!name.matches("[a-zA-Z_][a-zA-Z0-9_]*"))
+        fail(s"invalid object name: $name")
+      generate(options.common, remaining, options.corePackage) {
+        (pkg, target, interfaces) =>
+          if (
+            pkg.value == target.pkg.value && interfaces.exists(
+              _.name.value == name
+            )
+          )
+            fail(s"object name conflicts with a protocol interface: $name")
+          CatsRequests.source(pkg, target, interfaces, Term.Name(name))
+      }
+    }
+  }
+
+  private def generate(
+      options: CoreOptions,
+      remaining: RemainingArgs,
+      corePackage: Option[String] = None,
+  )(
+      render: (PackageName, ProtocolInput, List[ClientInterface]) => Source
+  ): Unit = {
     val result = for {
       targetPath <- remaining.all match {
         case Seq(path) => Right(path)
@@ -40,7 +91,8 @@ object Scanner extends CaseApp[ScannerOptions] {
         case _ => Left("too many arguments")
       }
       pkg <- PackageName.parse(options.`package`)
-      target <- readInput(targetPath, pkg)
+      corePkg <- corePackage.traverse(PackageName.parse)
+      target <- readInput(targetPath, corePkg.getOrElse(pkg))
       core <- Option
         .unless(options.noImportCore)("wayland4s.core.client.protocol")
         .traverse { name =>
@@ -50,20 +102,25 @@ object Scanner extends CaseApp[ScannerOptions] {
           } yield ProtocolInput(protocol, pkg)
         }
       imports <- options.importProtocol.traverse(readImport)
-      source <- ClientGenerator
-        .generate(target, core.toList ++ imports)
+      interfaces <- ProtocolResolver
+        .resolve(target, core.toList ++ imports)
         .toEither
         .leftMap(_.mkString_("\n"))
       _ <- Either
-        .catchNonFatal(
-          write(Path.of(options.coreOutput).toAbsolutePath, source)
-        )
+        .catchNonFatal {
+          write(
+            Path.of(options.output).toAbsolutePath,
+            render(pkg, target, interfaces),
+          )
+        }
         .leftMap(_.getMessage)
     } yield ()
-    result.left.foreach { message =>
-      Console.err.println(message)
-      sys.exit(1)
-    }
+    result.left.foreach(fail)
+  }
+
+  private def fail(message: String): Nothing = {
+    Console.err.println(message)
+    sys.exit(1)
   }
 
   private def readInput(
