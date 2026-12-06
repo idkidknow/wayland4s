@@ -1,0 +1,26 @@
+package build.`wayland4s-cats`
+
+import build.JextractModule
+import build.WaylandNativeModule
+import build.WaylandPlatformModule
+import build.`wayland4s-core` as core
+import build.protocols.wayland
+import mill.*
+import mill.scalalib.*
+
+trait CatsModule extends WaylandPlatformModule {
+  def mvnDeps = Seq(mvn"org.typelevel::cats-effect::3.7.1")
+  override def generatedSources = Task {
+    super.generatedSources() :+ wayland.catsBindings()
+  }
+}
+
+object jvm extends CatsModule with JextractModule {
+  def moduleDeps = Seq(core.jvm)
+  def jextractPackage = "wayland4s.cats.internal"
+  def jextractHeaders = Seq("errno.h", "unistd.h", "poll.h", "sys/eventfd.h")
+}
+
+object native extends CatsModule with WaylandNativeModule {
+  def moduleDeps = Seq(core.native)
+}

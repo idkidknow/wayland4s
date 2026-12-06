@@ -1,0 +1,50 @@
+package build
+
+import com.goyeau.mill.scalafix.ScalafixModule
+import mill.*
+import mill.scalalib.PlatformScalaModule
+import mill.scalanativelib.ScalaNativeModule
+
+val projectScalaVersion = "3.10.1"
+
+trait WaylandPlatformModule extends PlatformScalaModule with ScalafixModule {
+  def scalaVersion = projectScalaVersion
+  def scalacOptions = super.scalacOptions() :+ "-Wunused:imports"
+}
+
+trait WaylandNativeModule extends WaylandPlatformModule with ScalaNativeModule {
+  def scalaNativeVersion = "0.5.13"
+  def nativeIncrementalCompilation = true
+}
+
+trait JextractModule extends WaylandPlatformModule {
+  def jextractPackage: String
+  def jextractHeaders: Seq[String]
+  def jextractLibraries: Seq[String] = Seq.empty
+  def jextractIncludeDirs: T[Seq[PathRef]] = Seq.empty[PathRef]
+
+  def jextractIncludes = Task.Source("jextract.includes")
+
+  def jextract = Task {
+    os.proc(
+      "/usr/bin/env",
+      "jextract",
+      s"@${jextractIncludes().path}",
+      "--target-package",
+      jextractPackage,
+      "--header-class-name",
+      "c",
+      "--output",
+      Task.dest,
+      jextractLibraries.flatMap(lib => Seq("--library", lib)),
+      jextractIncludeDirs()
+        .flatMap(dir => Seq("--include-dir", dir.path.toString)),
+      jextractHeaders,
+    ).call(env = Task.env, propagateEnv = false)
+    PathRef(Task.dest)
+  }
+
+  override def generatedSources = Task {
+    super.generatedSources() :+ jextract()
+  }
+}

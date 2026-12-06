@@ -1,0 +1,67 @@
+package build.`wayland4s-core`
+
+import build.JextractModule
+import build.WaylandNativeModule
+import build.WaylandPlatformModule
+import build.protocols.wayland
+import mill.*
+
+def waylandIncludeDirStr = Task.Input {
+  os.proc(
+    "/usr/bin/env",
+    "pkg-config",
+    "--variable=includedir",
+    "wayland-client",
+  ).call(env = Task.env, propagateEnv = false)
+    .out
+    .trim()
+}
+
+def waylandIncludeDir = Task {
+  PathRef(os.Path(waylandIncludeDirStr())).withRevalidateOnce
+}
+
+trait CoreModule extends WaylandPlatformModule {
+  override def generatedSources = Task {
+    super.generatedSources() :+ wayland.coreBindings()
+  }
+}
+
+object jvm extends CoreModule with JextractModule {
+  def jextractPackage = "wayland4s.core.internal"
+  def jextractHeaders = Seq("wayland-client-core.h", "errno.h", "unistd.h")
+  override def jextractLibraries = Seq("wayland-client")
+  override def jextractIncludeDirs = Task { Seq(waylandIncludeDir()) }
+}
+
+object native extends CoreModule with WaylandNativeModule {
+  def snBindgen = Task {
+    val include = waylandIncludeDir().path
+    val dir = Task.dest
+    os.proc(
+      "/usr/bin/env",
+      "sn-bindgen",
+      "--package",
+      "wayland4s.core.internal.c",
+      "--link-name",
+      "wayland-client",
+      "--header",
+      include / "wayland-client-core.h",
+      "--exclude-system-path",
+      include / "wayland-util.h",
+      "--exclude-system-path",
+      include / "wayland-version.h",
+      "--render.no-location",
+      "--macros",
+      "WL_*,WAYLAND_*",
+      "--render.only-valid-macros",
+      "--out",
+      dir / "c.scala",
+    ).call(env = Task.env, propagateEnv = false)
+    PathRef(dir)
+  }
+
+  override def generatedSources = Task {
+    super.generatedSources() :+ snBindgen()
+  }
+}

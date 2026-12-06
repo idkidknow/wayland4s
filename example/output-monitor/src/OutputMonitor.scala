@@ -7,9 +7,9 @@ import cats.syntax.all.*
 import wayland4s.cats.ClientConnection
 import wayland4s.cats.EventQueue
 import wayland4s.cats.localProxy
-import wayland4s.cats.protocol.bindOutput
 import wayland4s.cats.protocol.getRegistry
 import wayland4s.cats.protocol.release
+import wayland4s.cats.protocol.bind
 import wayland4s.cats.requests
 import wayland4s.core.client.Incoming
 import wayland4s.core.client.Proxy
@@ -64,7 +64,7 @@ object OutputMonitor extends IOApp.Simple {
       .min(WlOutput.version.toLong)
       .toInt
     val output = Resource.make(
-      registry.requests[IO].createOn(query).bindOutput(name, version)
+      registry.requests[IO].createOn(query).bind(name, WlOutput, version)
     ) { p =>
       if (version >= 3) p.requests[IO].release else p.requests[IO].destroyLocal
     }
@@ -88,12 +88,14 @@ object OutputMonitor extends IOApp.Simple {
       Some(s"$make $model, $width × $height mm at ($x, $y)")
     case Event.Mode(flags, width, height, refresh) =>
       val rate = if (refresh > 0) f" @ ${refresh / 1000.0}%.3f Hz" else ""
-      val current = if ((flags & 1) != 0) " (current)" else ""
-      val preferred = if ((flags & 2) != 0) " (preferred)" else ""
+      val current =
+        if (flags.contains(WlOutput.Mode.Current)) " (current)" else ""
+      val preferred =
+        if (flags.contains(WlOutput.Mode.Preferred)) " (preferred)" else ""
       Some(s"Mode: $width × $height$rate$current$preferred")
     case Event.Scale(factor) => Some(s"Scale: $factor")
     case Event.Name(value) => Some(s"Name: $value")
     case Event.Description(value) => Some(s"Description: $value")
-    case Event.Done => None
+    case Event.Done() => None
   }
 }

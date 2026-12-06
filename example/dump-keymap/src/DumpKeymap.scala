@@ -8,7 +8,7 @@ import cats.effect.std.NonEmptyHotswap
 import cats.syntax.all.*
 import wayland4s.cats.ClientConnection
 import wayland4s.cats.localProxy
-import wayland4s.cats.protocol.bindSeat
+import wayland4s.cats.protocol.bind
 import wayland4s.cats.protocol.getKeyboard
 import wayland4s.cats.requests
 import wayland4s.cats.takeAsResource
@@ -51,16 +51,19 @@ object DumpKeymap extends IOApp {
       globals <- Resource.eval(found.get.map(_.values.toVector))
       seats <- globals.filter(_.interface == WlSeat.name).traverse { global =>
         localProxy(
-          registry.requests[IO].bindSeat(global.name)
+          registry
+            .requests[IO]
+            .createOn(c.defaultQueue)
+            .bind(global.name, WlSeat, 1)
         )
       }
       seat <- Resource.eval {
         for {
           available <- IO.ref(Set.empty[Proxy[?]])
           _ <- c.defaultQueue.roundtrip {
-            case Incoming.From(seat, caps: WlSeat.Capabilities) =>
+            case Incoming.From(seat, WlSeat.Event.Capabilities(caps)) =>
               available.update(active =>
-                if (caps.hasKeyboard) active + seat
+                if (caps.contains(WlSeat.Capability.Keyboard)) active + seat
                 else active - seat
               )
             case _ => IO.unit
@@ -79,18 +82,18 @@ object DumpKeymap extends IOApp {
         c.defaultQueue.roundtrip {
           case Incoming.From(
                 `kbd`,
-                WlKeyboard.Keymap(format, fd, size),
+                WlKeyboard.Event.Keymap(format, fd, size),
               ) =>
             format match {
-              case WlKeyboard.XkbV1 =>
+              case WlKeyboard.KeymapFormat.XkbV1 =>
                 keymap.swap(
                   fd.takeAsResource[IO]
-                    .map(n => Some((n, size)))
+                    .map(n => Some((n, Integer.toUnsignedLong(size))))
                 )
-              case WlKeyboard.NoKeymap => keymap.clear
+              case WlKeyboard.KeymapFormat.NoKeymap => keymap.clear
               case other =>
                 IO.raiseError(
-                  new IOException(s"Unknown keymap format $other")
+                  new IOException(s"Unknown keymap format ${other.bits}")
                 )
             }
           case _ => IO.unit

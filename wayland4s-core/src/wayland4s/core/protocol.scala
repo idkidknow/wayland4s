@@ -26,6 +26,7 @@ trait ProtocolInterface {
 
   def name: String
   def version: Int
+  def frozen: Boolean
   def requests: Vector[Message]
   def events: Vector[Message]
 }
