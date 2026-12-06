@@ -17,11 +17,18 @@ object example extends Cross[ExampleModule](exampleNames)
 trait ExampleModule extends Cross.Module[String] {
   override def moduleDir = super.moduleDir / crossValue
 
+  private def usesProtocols =
+    crossValue == "list-clipboard-types" || crossValue == "simple-window"
+
   object jvm extends WaylandPlatformModule {
-    def moduleDeps = Seq(build.`wayland4s-cats`.jvm)
+    def moduleDeps =
+      if (usesProtocols) Seq(build.`wayland4s-protocols-cats`.jvm)
+      else Seq(build.`wayland4s-cats`.jvm)
     def forkArgs = super.forkArgs() :+ "--enable-native-access=ALL-UNNAMED"
   }
   object native extends WaylandNativeModule {
-    def moduleDeps = Seq(build.`wayland4s-cats`.native)
+    def moduleDeps =
+      if (usesProtocols) Seq(build.`wayland4s-protocols-cats`.native)
+      else Seq(build.`wayland4s-cats`.native)
   }
 }

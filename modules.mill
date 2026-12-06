@@ -4,6 +4,7 @@ import com.goyeau.mill.scalafix.ScalafixModule
 import mill.*
 import mill.scalalib.PlatformScalaModule
 import mill.scalanativelib.ScalaNativeModule
+import mill.scalanativelib.api.ReleaseMode
 
 val projectScalaVersion = "3.10.1"
 
@@ -15,6 +16,7 @@ trait WaylandPlatformModule extends PlatformScalaModule with ScalafixModule {
 trait WaylandNativeModule extends WaylandPlatformModule with ScalaNativeModule {
   def scalaNativeVersion = "0.5.13"
   def nativeIncrementalCompilation = true
+  def releaseMode = ReleaseMode.ReleaseFast
 }
 
 trait JextractModule extends WaylandPlatformModule {
