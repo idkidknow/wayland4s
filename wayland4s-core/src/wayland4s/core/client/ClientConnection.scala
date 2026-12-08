@@ -44,12 +44,14 @@ final class ClientConnection private (
   // the only callback invoked by libwayland
   dispatcher.onEvent { (sender, opcode, message, args) =>
     try {
-      PendingEvent.receive(
-        recover(sender),
-        opcode,
-        internal.messageSignature(message),
-        args,
-      )(entry => entry.sender.queue.enqueue(entry))
+      stateLock.synchronized {
+        PendingEvent.receive(
+          recover(sender),
+          opcode,
+          internal.messageSignature(message),
+          args,
+        )(entry => entry.sender.queue.enqueue(entry))
+      }
     } catch {
       case NonFatal(t) => failDispatch(t)
     }
@@ -138,26 +140,23 @@ final class ClientConnection private (
    *
    *  The caller must hold stateLock.
    */
-  private def adopt[I](
+  private[client] def register[I](
       ptr: internal.WlProxy,
       interface: ClientInterface[I],
       queue: EventQueue,
   ): Proxy[I] = {
-    try {
-      lastToken = Math.incrementExact(lastToken)
-      val p = new Proxy(queue, interface, lastToken)
-      if (dispatcher.install(ptr, internal.fromAddress(p.token)) != 0) {
-        throw new IllegalStateException(
-          s"could not install dispatcher for ${interface.name}"
-        )
-      }
-      knownProxies.update(p.token, ProxyEntry(p, ptr))
-      p
-    } catch {
-      case NonFatal(t) => internal.wlProxyDestroy(ptr); throw t
+    lastToken = Math.incrementExact(lastToken)
+    val p = new Proxy(queue, interface, lastToken)
+    if (dispatcher.install(ptr, internal.fromAddress(p.token)) != 0) {
+      throw new IllegalStateException(
+        s"could not install dispatcher for ${interface.name}"
+      )
     }
+    knownProxies.update(p.token, ProxyEntry(p, ptr))
+    p
   }
 
+  /** The caller must hold stateLock. */
   private[client] def recover(ptr: internal.WlProxy): Option[Proxy[?]] = {
     // The bootstrap display uses libwayland's own listener and user_data.
     if (internal.addressOf(ptr) == internal.addressOf(displayPtr))
@@ -170,7 +169,7 @@ final class ClientConnection private (
       "foreign Wayland proxy",
     )
     val token = internal.addressOf(internal.wlProxyGetUserData(ptr))
-    stateLock.synchronized(knownProxies.get(token).map(_.handle))
+    knownProxies.get(token).map(_.handle)
   }
 
   private[client] def id(p: Proxy[?]): Int = stateLock.synchronized {
@@ -218,8 +217,11 @@ final class ClientConnection private (
         version.forall(v => v > 0 && v <= interface.version),
         s"invalid bind version for ${interface.name}",
       )
-      val ptr = marshal(entry, opcode, Some(interface), version, args)
-      adopt(ptr.nn, interface, queue)
+      val ptr = marshal(entry, opcode, Some(interface), version, args).nn
+      try register(ptr, interface, queue)
+      catch {
+        case NonFatal(t) => internal.wlProxyDestroy(ptr); throw t
+      }
     }
   }
 

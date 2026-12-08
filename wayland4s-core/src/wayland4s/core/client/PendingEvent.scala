@@ -1,5 +1,6 @@
 package wayland4s.core.client
 
+import wayland4s.core.ArgType
 import wayland4s.core.internal
 import wayland4s.core.internal.*
 
@@ -50,6 +51,19 @@ private[client] object PendingEvent {
                 Option(args.nn.argumentObject(i))
                   .flatMap(proxy.connection.recover)
               )
+            case 'n' =>
+              proxy.interface.events(opcode).args(i) match {
+                case ArgType.NewId(interface: ClientInterface[?]) =>
+                  // libwayland has already created the proxy in the object slot.
+                  val ptr = args.nn.argumentObject(i).nn
+                  EventArg.NewId(
+                    proxy.connection.register(ptr, interface, proxy.queue)
+                  )
+                case _ =>
+                  throw new IllegalArgumentException(
+                    s"missing new_id interface for ${proxy.interface.name} opcode $opcode argument $i"
+                  )
+              }
             case 'h' => EventArg.Fd(new ReceivedFd(args.nn.argumentFd(i)))
             case kind =>
               throw new IllegalArgumentException(
@@ -64,15 +78,9 @@ private[client] object PendingEvent {
     } finally
       if (!enqueued) {
         releaseFds(slots)
-        // The native callback owns even the arguments we never reached.
+        // File descriptors in unread slots still belong to the callback.
         while (next < kinds.length) {
-          kinds(next) match {
-            case 'h' => internal.closeFd(args.nn.argumentFd(next))
-            case 'n' =>
-              Option(args.nn.argumentObject(next))
-                .foreach(internal.wlProxyDestroy)
-            case _ => ()
-          }
+          if (kinds(next) == 'h') internal.closeFd(args.nn.argumentFd(next))
           next += 1
         }
       }
