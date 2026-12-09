@@ -14,7 +14,7 @@ private[scanner] enum ValueType {
   case Uint(enumeration: Option[QualifiedName])
   case Fixed
   case String(nullable: Boolean)
-  case Object(interface: Option[Type.Name], nullable: Boolean)
+  case Object(interface: Option[QualifiedName], nullable: Boolean)
   case Array(nullable: Boolean)
   case Fd
 }
@@ -24,7 +24,7 @@ private[scanner] enum ValueType {
  */
 private[scanner] sealed trait Constructor
 private[scanner] object Constructor {
-  final case class Static(interface: Type.Name) extends Constructor
+  final case class Static(interface: QualifiedName) extends Constructor
   case object Dynamic extends Constructor
 }
 

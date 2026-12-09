@@ -5,34 +5,53 @@ import caseapp.CaseApp
 import caseapp.HelpMessage
 import caseapp.ProgName
 import caseapp.RemainingArgs
-import cats.data.NonEmptyList
+import caseapp.ValueDescription
 import cats.syntax.all.*
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
 import scala.meta.Source
-import wayland4s.scanner.xml.Protocol
 
 @ProgName("wayland4s-scanner")
-@ArgsName("PROTOCOL.xml...")
+@ArgsName("PROTOCOL.xml")
 final case class ScannerOptions(
     @HelpMessage("Package of the generated code.")
     `package`: String,
     @HelpMessage("Output path for wayland4s-core.")
     coreOutput: String,
+    @ValueDescription("XML=PACKAGE")
+    @HelpMessage(
+      "Resolve interfaces and enums from XML using existing bindings in PACKAGE. Repeat for each direct dependency."
+    )
+    importProtocol: List[String] = Nil,
+    @HelpMessage(
+      "Disable the bundled wayland.xml import from wayland4s.core.client.protocol."
+    )
+    noImportCore: Boolean = false,
 )
 
 object Scanner extends CaseApp[ScannerOptions] {
   def run(options: ScannerOptions, remaining: RemainingArgs): Unit = {
     val result = for {
-      paths <- NonEmptyList
-        .fromList(remaining.all.toList)
-        .toRight("supply at least one protocol XML file")
+      targetPath <- remaining.all match {
+        case Seq(path) => Right(path)
+        case Seq() => Left("too few arguments")
+        case _ => Left("too many arguments")
+      }
       pkg <- PackageName.parse(options.`package`)
-      protocols <- paths.traverse(readProtocol)
+      target <- readInput(targetPath, pkg)
+      core <- Option
+        .unless(options.noImportCore)("wayland4s.core.client.protocol")
+        .traverse { name =>
+          for {
+            pkg <- PackageName.parse(name)
+            protocol <- ProtocolXML.readCore()
+          } yield ProtocolInput(protocol, pkg)
+        }
+      imports <- options.importProtocol.traverse(readImport)
       source <- ClientGenerator
-        .generate(pkg, protocols)
+        .generate(target, core.toList ++ imports)
         .toEither
         .leftMap(_.mkString_("\n"))
       _ <- Either
@@ -47,11 +66,28 @@ object Scanner extends CaseApp[ScannerOptions] {
     }
   }
 
-  private def readProtocol(path: String): Either[String, Protocol] =
+  private def readInput(
+      path: String,
+      pkg: PackageName,
+  ): Either[String, ProtocolInput] =
     Either
       .catchNonFatal(Path.of(path))
       .leftMap(_.getMessage)
       .flatMap(ProtocolXML.read)
+      .map(ProtocolInput(_, pkg))
+
+  private def readImport(spec: String): Either[String, ProtocolInput] = {
+    val split = spec.lastIndexOf('=')
+    for {
+      _ <- Either.cond(
+        split > 0 && split < spec.length - 1,
+        (),
+        s"--import-protocol expects XML=PACKAGE, got '$spec'",
+      )
+      pkg <- PackageName.parse(spec.substring(split + 1))
+      input <- readInput(spec.substring(0, split), pkg)
+    } yield input
+  }
 
   private def write(output: Path, source: Source): Unit = {
     Files.createDirectories(output.getParent)

@@ -16,8 +16,11 @@ private[scanner] final case class QualifiedName(
 private[scanner] final class PackageName private (parts: NonEmptyList[String]) {
   def ref: Term.Ref =
     parts.tail.foldLeft[Term.Ref](Term.Name(parts.head))(select)
+  def rooted: Term.Ref =
+    parts.toList.foldLeft[Term.Ref](Term.Name("_root_"))(select)
   private def select(prefix: Term.Ref, part: String): Term.Ref =
     Term.Select(prefix, Term.Name(part))
+  def value: String = parts.toList.mkString(".")
 }
 
 private[scanner] object PackageName {

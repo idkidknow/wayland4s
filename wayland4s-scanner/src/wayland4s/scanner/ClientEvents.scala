@@ -36,7 +36,7 @@ private[scanner] object ClientEvents {
         maybeNull(q"args.array($slot)", nullable)
       case ValueType.Object(_, _) => q"args.obj($slot)"
       case Constructor.Static(ref) =>
-        q"args.newId[$ref]($slot)"
+        q"args.newId[${ref.tpe}]($slot)"
     }
   }
 

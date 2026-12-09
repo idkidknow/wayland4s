@@ -7,6 +7,7 @@ import com.ctc.wstx.io.InputBootstrapper
 import com.ctc.wstx.io.SystemId
 import com.ctc.wstx.sax.WstxSAXParserFactory
 import com.ctc.wstx.stax.WstxInputFactory
+import java.io.InputStream
 import java.nio.file.Files
 import java.nio.file.Path
 import org.codehaus.stax2.XMLStreamReader2
@@ -37,12 +38,18 @@ private[wayland4s] object ProtocolXML {
   }
 
   def read(path: Path): Either[String, Protocol] =
+    read(path)(Files.newInputStream(path))
+
+  def readCore(): Either[String, Protocol] =
+    read(Path.of("wayland.xml"))(getClass.getResourceAsStream("wayland.xml"))
+
+  private def read(
+      path: Path
+  )(open: => InputStream): Either[String, Protocol] =
     Either
       .catchNonFatal {
         val factory = new WstxSAXParserFactory(new ProtocolInput)
-        Using.resource(Files.newInputStream(path))(
-          XML.withSAXParser(factory.newSAXParser()).load(_)
-        )
+        Using.resource(open)(XML.withSAXParser(factory.newSAXParser()).load(_))
       }
       .leftMap {
         case e: SAXParseException =>

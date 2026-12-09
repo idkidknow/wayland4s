@@ -5,7 +5,7 @@ import scala.meta.*
 private[scanner] object ArgumentType {
   def eventField(arg: Argument[EventArgType]): Term.Param = {
     val tpe = arg.kind match {
-      case Constructor.Static(ref) => t"Proxy[$ref]"
+      case Constructor.Static(ref) => t"Proxy[${ref.tpe}]"
       case kind: ValueType => scalaType(kind)
     }
     param"${arg.name}: $tpe"
@@ -26,7 +26,7 @@ private[scanner] object ArgumentType {
       case ValueType.Array(nullable) =>
         optional(t"IArray[Byte]", nullable)
       case ValueType.Object(ref, _) =>
-        val proxy = ref.fold[Type](t"Proxy[?]")(r => t"Proxy[$r]")
+        val proxy = ref.fold[Type](t"Proxy[?]")(r => t"Proxy[${r.tpe}]")
         t"Option[$proxy]"
     }
   }

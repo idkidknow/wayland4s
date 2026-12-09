@@ -1,13 +1,9 @@
 package wayland4s.scanner
 
-import cats.data.NonEmptyList
-
 import cats.data.Validated
 import cats.data.ValidatedNec
 import cats.syntax.all.*
 import scala.meta.Name
-import scala.meta.Term
-import scala.meta.Type
 import wayland4s.scanner.xml.Arg
 import wayland4s.scanner.xml.Enum
 import wayland4s.scanner.xml.EnumRef
@@ -20,10 +16,16 @@ import wayland4s.scanner.xml.Request
 
 private[scanner] type Checked[A] = ValidatedNec[String, A]
 
+private[scanner] final case class ProtocolInput(
+    protocol: Protocol,
+    pkg: PackageName,
+)
+
 private[scanner] object ProtocolResolver {
   private case class Binding(
       xml: Interface,
-      symbol: Type.Name,
+      pkg: PackageName,
+      symbol: QualifiedName,
   )
 
   private def unique[A](items: List[A], key: A => String)(
@@ -41,17 +43,32 @@ private[scanner] object ProtocolResolver {
     result.leftMap(_.map(detail => s"$scope: $detail"))
 
   def resolve(
-      protocols: NonEmptyList[Protocol]
+      target: ProtocolInput,
+      imports: List[ProtocolInput],
   ): Checked[List[ClientInterface]] = {
-    val interfaces = protocols.toList.flatMap(_.interfaces.toVector)
-    interfaces
-      .traverse(i => ScalaNames.typ(i.name).map(Binding(i, _)))
-      .andThen { bindings =>
-        scoped("interfaces")(named(bindings)(_.symbol)).andThen { entries =>
-          val resolver = new Resolver(entries.map(b => b.xml.name -> b).toMap)
-          entries.traverse(resolver.interface)
-        }
+    def bindings(input: ProtocolInput) =
+      input.protocol.interfaces.toVector.toList.traverse { i =>
+        ScalaNames
+          .typ(i.name)
+          .map(n => Binding(i, input.pkg, QualifiedName(input.pkg.rooted, n)))
       }
+    (bindings(target), imports.traverse(bindings)).tupled.andThen {
+      (local, dependencies) =>
+        val all = local ++ dependencies.flatten
+        val wireNames = unique(all, _.xml.name.value)((name, group) =>
+          s"duplicate interface $name in ${group.map(_.pkg.value).mkString(", ")}"
+        )
+        val scalaNames =
+          all.groupBy(_.pkg.value).toList.sortBy(_._1).traverse_ {
+            (pkg, group) =>
+              scoped(s"interfaces in $pkg")(named(group)(_.symbol.name)).void
+          }
+        (wireNames, scalaNames)
+          .mapN { (_, _) =>
+            new Resolver(all.map(b => b.xml.name -> b).toMap)
+          }
+          .andThen(resolver => local.traverse(resolver.interface))
+    }
   }
 
   private class Resolver(bindings: Map[xml.Name, Binding]) {
@@ -68,7 +85,7 @@ private[scanner] object ProtocolResolver {
           requests,
           events.andThen(es => scoped("events")(named(es)(_.name))),
           enums.andThen(es => scoped("enums")(named(es)(_.name))),
-        ).mapN(ClientInterface(i, binding.symbol, _, _, _))
+        ).mapN(ClientInterface(i, binding.symbol.name, _, _, _))
       )
     }
 
@@ -100,13 +117,13 @@ private[scanner] object ProtocolResolver {
     }
 
     private def arguments[M <: Message, N <: Constructor](i: Interface, m: M)(
-        newId: Option[Type.Name] => Checked[N]
+        newId: Option[QualifiedName] => Checked[N]
     ): Checked[ClientMessage[M, ValueType | N]] = {
       def interfaceRef(ref: InterfaceRef) = bindings
         .get(ref.name)
         .map(_.symbol)
         .toValidNec(
-          s"missing interface ${ref.name.value} (supply its XML)"
+          s"missing interface ${ref.name.value} (use --import-protocol XML=PACKAGE)"
         )
       def enumRef(ref: EnumRef) = {
         val owner = ref.interface.getOrElse(i.name)
@@ -115,9 +132,7 @@ private[scanner] object ProtocolResolver {
           .filter(_.xml.enums.exists(_.name == ref.name))
           .toValidNec(s"unresolved enum ${owner.value}.${ref.name.value}")
           .andThen(b =>
-            ScalaNames
-              .typ(ref.name)
-              .map(QualifiedName(Term.Name(b.symbol.value), _))
+            ScalaNames.typ(ref.name).map(QualifiedName(b.symbol.term, _))
           )
       }
       def resolve(

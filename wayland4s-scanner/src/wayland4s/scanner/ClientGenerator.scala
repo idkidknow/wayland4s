@@ -1,23 +1,20 @@
 package wayland4s.scanner
 
-import cats.data.NonEmptyList
-
 import wayland4s.scanner.xml.Message
 import wayland4s.scanner.xml.MessageType
-import wayland4s.scanner.xml.Protocol
 import scala.meta.*
 import scala.meta.dialects.Scala3
 import ScalaSource.*
 
 private[scanner] object ClientGenerator {
   def generate(
-      pkg: PackageName,
-      protocols: NonEmptyList[Protocol],
+      target: ProtocolInput,
+      imports: List[ProtocolInput],
   ): Checked[Source] =
-    ProtocolResolver.resolve(protocols).map { interfaces =>
+    ProtocolResolver.resolve(target, imports).map { interfaces =>
       ScalaSource(
-        pkg.ref,
-        protocols.toList.flatMap(_.copyright),
+        target.pkg.ref,
+        target.protocol.copyright,
         interfaces.flatMap(interface),
       )
     }
@@ -37,11 +34,11 @@ private[scanner] object ClientGenerator {
         q"$argType.Arr(${nullableFlag(nullable)})"
       case ValueType.Object(ref, nullable) =>
         val interface =
-          ref.fold[Term](q"None")(r => q"Some(${Term.Name(r.value)})")
+          ref.fold[Term](q"None")(r => q"Some(${r.term})")
         if (nullable) q"$argType.Obj($interface, nullable = true)"
         else q"$argType.Obj($interface)"
       case Constructor.Static(ref) =>
-        q"$argType.NewId(${Term.Name(ref.value)})"
+        q"$argType.NewId(${ref.term})"
       case Constructor.Dynamic => q"$argType.DynamicNewId"
     }
   }
