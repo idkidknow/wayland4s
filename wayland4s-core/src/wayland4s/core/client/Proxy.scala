@@ -23,6 +23,13 @@ final class Proxy[I] private[client] (
       def queue: EventQueue = selectedQueue
     }
 
+  /** Whether this proxy is still registered on its connection. Another thread
+   *  may destroy it before the next operation. Queued events retain the same
+   *  proxy after destruction, but requests, `id` and `version` require a live
+   *  proxy.
+   */
+  def isAlive: Boolean = connection.isAlive(this)
+
   def id: Int = connection.id(this)
   def version: Int = connection.version(this)
   def destroyLocal(): Unit = connection.destroyLocal(this)

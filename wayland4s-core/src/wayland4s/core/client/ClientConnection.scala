@@ -196,6 +196,9 @@ final class ClientConnection private (
     knownProxies.get(token).map(_.handle)
   }
 
+  private[client] def isAlive(p: Proxy[?]): Boolean =
+    stateLock.synchronized(knownProxies.contains(p.token))
+
   private[client] def id(p: Proxy[?]): Int = stateLock.synchronized {
     internal.wlProxyGetId(resolve(p).ptr)
   }
@@ -258,9 +261,6 @@ final class ClientConnection private (
       case Left(errno) => TryFlushResult.Err(errno)
     }
   }
-
-  private[client] def isLive(p: Proxy[?]): Boolean =
-    stateLock.synchronized(knownProxies.contains(p.token))
 
   /** The caller must hold stateLock. */
   private def checkQueue(queue: EventQueue): Unit = {

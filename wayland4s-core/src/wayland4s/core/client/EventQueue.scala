@@ -1,10 +1,13 @@
 package wayland4s.core.client
 
-import scala.annotation.tailrec
 import scala.collection.mutable
 import scala.util.control.NonFatal
 
-/** Events for the proxies assigned to this queue, in native dispatch order. */
+/** Events for the proxies assigned to this queue, in native dispatch order.
+ *
+ *  Destroying a sender leaves its collected events in the queue, including
+ *  those that introduce new proxies.
+ */
 final class EventQueue private[client] (val connection: ClientConnection)
     extends AutoCloseable {
 
@@ -76,18 +79,12 @@ final class EventQueue private[client] (val connection: ClientConnection)
   private[client] def hasPending: Boolean =
     pending.synchronized(pending.nonEmpty)
 
-  @tailrec
   private[client] def nextPending(): Option[Incoming] = {
     val next = pending.synchronized {
       stopped.foreach(throw _)
       pending.removeHeadOption()
     }
-    next match {
-      case Some(entry) if !connection.isLive(entry.sender) =>
-        entry.release()
-        nextPending()
-      case _ => next.map(_.decode())
-    }
+    next.map(_.decode())
   }
 
   /** Reserve this queue for a single consumer until the session is closed. */
