@@ -45,8 +45,16 @@ private[scanner] object ClientEvents {
     val classes = i.events.map { event =>
       val fields = event.message.args.map(ArgumentType.eventField)
       val mods = deprecated(event.message.xml.deprecatedSince)
+      val closeFds = event.message.args.collect {
+        case Argument(_, name, ValueType.Fd) => q"$name.close()"
+      }
+      val members = Option
+        .when(closeFds.nonEmpty)(
+          q"override def discard(): Unit = { ..$closeFds }"
+        )
+        .toList
       val cls =
-        q"..$mods final case class ${event.name}(..$fields) extends Event"
+        q"..$mods final case class ${event.name}(..$fields) extends Event { ..$members }"
       cls.copyWithComments(begComment = messageDoc(event.message.xml))
     }
     val known = i.events.zipWithIndex.map { (event, opcode) =>

@@ -4,6 +4,9 @@ sealed trait Incoming {
   type I
   def sender: Proxy[I]
   def event: ClientEvent[I] & EventOf[I]
+
+  /** Discard this delivery and close all of its file descriptors. */
+  final def discard(): Unit = event.discard()
 }
 
 object Incoming {
@@ -18,7 +21,11 @@ object Incoming {
   }
 }
 
-trait ClientEvent[I]
+trait ClientEvent[I] {
+
+  /** Close all fd fields. */
+  def discard(): Unit = ()
+}
 
 /** Associates a protocol interface with its sealed family of events. */
 trait Emits[E]

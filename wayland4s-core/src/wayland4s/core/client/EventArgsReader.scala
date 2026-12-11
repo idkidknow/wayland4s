@@ -17,8 +17,7 @@ final class EventArgsReader private[client] (args: Array[EventArg]) {
   def newId[I](index: Int): Proxy[I] =
     args(index).asInstanceOf[EventArg.NewId].value.asInstanceOf[Proxy[I]]
 
-  /** The queue holds this descriptor until the handler returns or claims it. */
-  def fd(index: Int): ReceivedFd = args(index).asInstanceOf[EventArg.Fd].value
+  def fd(index: Int): Fd = args(index).asInstanceOf[EventArg.Descriptor].value
 }
 
 private[client] enum EventArg {
@@ -27,5 +26,5 @@ private[client] enum EventArg {
   case Arr(value: Option[IArray[Byte]])
   case Obj(value: Option[Proxy[?]])
   case NewId(value: Proxy[?])
-  case Fd(value: ReceivedFd)
+  case Descriptor(value: Fd)
 }

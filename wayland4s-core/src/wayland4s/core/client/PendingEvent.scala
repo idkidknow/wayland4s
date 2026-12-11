@@ -4,16 +4,22 @@ import wayland4s.core.ArgType
 import wayland4s.core.internal
 import wayland4s.core.internal.*
 
-private[wayland4s] final class PendingEvent[I] private (
+private[client] final class PendingEvent[I] private (
     val sender: Proxy[I],
     opcode: Int,
     args: Array[EventArg],
 ) {
-  def decode(): Incoming =
-    Incoming.From(
-      sender,
-      sender.interface.decode(opcode, new EventArgsReader(args)),
-    )
+  def decode(): Incoming = {
+    var delivered = false
+    try {
+      val incoming = Incoming.From(
+        sender,
+        sender.interface.decode(opcode, new EventArgsReader(args)),
+      )
+      delivered = true
+      incoming
+    } finally if (!delivered) release()
+  }
 
   def release(): Unit = PendingEvent.releaseFds(args)
 }
@@ -21,7 +27,7 @@ private[wayland4s] final class PendingEvent[I] private (
 private[client] object PendingEvent {
   private def releaseFds(args: Array[EventArg]): Unit =
     args.foreach {
-      case EventArg.Fd(fd) => fd.discard()
+      case EventArg.Descriptor(fd) => fd.close()
       case _ => ()
     }
 
@@ -64,7 +70,7 @@ private[client] object PendingEvent {
                     s"missing new_id interface for ${proxy.interface.name} opcode $opcode argument $i"
                   )
               }
-            case 'h' => EventArg.Fd(new ReceivedFd(args.nn.argumentFd(i)))
+            case 'h' => EventArg.Descriptor(new Fd(args.nn.argumentFd(i)))
             case kind =>
               throw new IllegalArgumentException(
                 s"unsupported event argument $kind"

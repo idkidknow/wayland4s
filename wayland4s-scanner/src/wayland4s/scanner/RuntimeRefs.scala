@@ -21,8 +21,8 @@ private[scanner] object RuntimeRefs {
   val CreationRequests = ref(Client, "CreationRequests").tpe
   val Emits = ref(Client, "Emits").tpe
   val EventArgsReader = ref(Client, "EventArgsReader").tpe
+  val Fd = ref(Client, "Fd").tpe
   val Proxy = ref(Client, "Proxy").tpe
-  val ReceivedFd = ref(Client, "ReceivedFd").tpe
   val RequestArg = ref(Client, "RequestArg").term
 
   val CatsCreationRequests = ref(Cats, "CreationRequests").tpe

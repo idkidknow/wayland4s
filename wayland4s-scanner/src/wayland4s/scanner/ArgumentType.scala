@@ -39,7 +39,7 @@ private[scanner] object ArgumentType {
       case ValueType.Int(ref) => integer(ref)
       case ValueType.Uint(ref) => integer(ref)
       case ValueType.Fixed => Fixed.tpe
-      case ValueType.Fd => if (event) ReceivedFd else t"Int"
+      case ValueType.Fd => if (event) Fd else t"Int"
       case ValueType.String(nullable) => optional(t"String", nullable)
       case ValueType.Array(nullable) =>
         optional(t"IArray[Byte]", nullable)

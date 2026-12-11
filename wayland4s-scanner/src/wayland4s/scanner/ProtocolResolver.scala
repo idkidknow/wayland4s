@@ -164,7 +164,7 @@ private[scanner] object ProtocolResolver {
       m.args.toList
         .traverse { a =>
           scoped(a.name.value)(
-            (ScalaNames.term(a.name), resolve(a.`type`))
+            (ScalaNames.argumentName(a.name, m), resolve(a.`type`))
               .mapN(Argument(a.name, _, _))
           )
         }

@@ -44,7 +44,7 @@ final class EventQueue private[client] (val connection: ClientConnection)
   }
 
   @tailrec
-  private[wayland4s] def nextPending(): Option[PendingEvent[?]] = {
+  private[client] def nextPending(): Option[Incoming] = {
     val next = pending.synchronized {
       stopped.foreach(throw _)
       pending.removeHeadOption()
@@ -53,26 +53,33 @@ final class EventQueue private[client] (val connection: ClientConnection)
       case Some(entry) if !connection.isLive(entry.sender) =>
         entry.release()
         nextPending()
-      case _ => next
+      case _ => next.map(_.decode())
     }
   }
 
-  /** Collect native events, then dispatch this Scala queue until empty. */
-  def dispatchPending(dispatcher: Incoming => Unit): Int = {
+  /** Reserve this queue for a single consumer until the session is closed. */
+  def openDispatch(): DispatchSession = {
+    val session = new DispatchSession(this)
     connection.beginDispatch(this)
+    session
+  }
+
+  /** Collect native events, then dispatch this Scala queue until empty. The
+   *  dispatcher takes ownership of each event, including if it throws.
+   */
+  def dispatchPending(dispatcher: Incoming => Unit): Int = {
+    val session = openDispatch()
     try {
       connection.collectPending()
       var count = 0
-      var next = nextPending()
+      var next = session.next()
       while (next.nonEmpty) {
-        val entry = next.get
-        try dispatcher(entry.decode())
-        finally entry.release()
+        dispatcher(next.get)
         count += 1
-        next = nextPending()
+        next = session.next()
       }
       count
-    } finally connection.endDispatch(this)
+    } finally session.close()
   }
 
   def prepareRead(): Option[PreparedRead] = connection.prepareRead(this)

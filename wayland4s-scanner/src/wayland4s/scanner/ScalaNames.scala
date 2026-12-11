@@ -81,7 +81,12 @@ private[scanner] object ScalaNames {
 
   // global_remove -> globalRemove
   // to_string -> toString_
-  def term(name: xml.Name): Checked[Term.Name] = term(name, inherited)
+  private val eventMembers = inherited + "discard"
+  def argumentName(name: xml.Name, message: xml.Message): Checked[Term.Name] =
+    message match {
+      case _: xml.Event => term(name, eventMembers)
+      case _: xml.Request => term(name, inherited)
+    }
   def requestName(name: xml.Name): Checked[Term.Name] = term(name, proxyMembers)
   private def term(name: xml.Name, reserved: Set[String]): Checked[Term.Name] =
     stem(name).map { n =>
@@ -102,7 +107,7 @@ private[scanner] object ScalaNames {
     "CreationRequests",
     "Fixed",
     "Requests",
-    "ReceivedFd",
+    "Fd",
     "EventQueue",
     "IArray",
     "Vector",

@@ -267,7 +267,7 @@ final class ClientConnection private (
     }
 
   /** Route pending events from the display to the senders' Scala queues. */
-  private[wayland4s] def collectPending(): Unit = dispatchLock.synchronized {
+  def collectPending(): Unit = dispatchLock.synchronized {
     stateLock.synchronized(checkQueue(defaultQueue))
     internal.wlDisplayDispatchPending(displayPtr).left.foreach { errno =>
       throw failDispatch(
@@ -310,13 +310,13 @@ final class ClientConnection private (
     preparedReads -= 1
   }
 
-  private[wayland4s] def beginDispatch(queue: EventQueue): Unit =
+  private[client] def beginDispatch(queue: EventQueue): Unit =
     stateLock.synchronized {
       checkQueue(queue)
       require(activeDispatches.add(queue), "queue already dispatching")
     }
 
-  private[wayland4s] def endDispatch(queue: EventQueue): Unit =
+  private[client] def endDispatch(queue: EventQueue): Unit =
     stateLock.synchronized {
       activeDispatches -= queue
     }
