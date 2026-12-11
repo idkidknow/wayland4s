@@ -2,16 +2,57 @@ package wayland4s.core.client
 
 import scala.annotation.tailrec
 import scala.collection.mutable
+import scala.util.control.NonFatal
 
 /** Events for the proxies assigned to this queue, in native dispatch order. */
 final class EventQueue private[client] (val connection: ClientConnection)
     extends AutoCloseable {
 
-  /** notifyAll when becoming non-empty or stopping. */
   private val pending = mutable.ArrayDeque.empty[PendingEvent[?]]
 
   /** Guarded by `pending`. */
   private var stopped: Option[Throwable] = None
+  private var waiters = Set.empty[Waiter]
+
+  private final class Waiter(wake: Either[Throwable, Unit] => Unit)
+      extends AutoCloseable {
+    def close(): Unit = pending.synchronized { waiters -= this }
+
+    def signal(result: Either[Throwable, Unit]): Unit =
+      try wake(result)
+      catch { case NonFatal(t) => t.printStackTrace() }
+  }
+
+  /** Register a one-shot wakeup for pending events or queue termination. May
+   *  run immediately if already ready. Readiness reserves no event. Closing the
+   *  registration removes it unless a wakeup was already selected. The callback
+   *  runs inline outside internal locks and should return promptly. Non-fatal
+   *  callback errors are reported to stderr so other waiters still run.
+   */
+  def onPending(wake: Either[Throwable, Unit] => Unit): AutoCloseable = {
+    val waiter = new Waiter(wake)
+    val immediate = pending.synchronized {
+      if (pending.nonEmpty || stopped.isDefined) Some(stopped.toLeft(()))
+      else {
+        waiters += waiter
+        None
+      }
+    }
+    immediate.foreach(waiter.signal)
+    waiter
+  }
+
+  /** Called with the dispatch and queue locks held. */
+  private def wakeWaiters(): Unit =
+    if (waiters.nonEmpty) {
+      val ready = waiters
+      waiters = Set.empty
+      connection.deferWake { () =>
+        // A later event in the same native dispatch may have failed.
+        val result = pending.synchronized(stopped.toLeft(()))
+        ready.foreach(_.signal(result))
+      }
+    }
 
   private[client] def enqueue(entry: PendingEvent[?]): Unit =
     pending.synchronized {
@@ -19,7 +60,7 @@ final class EventQueue private[client] (val connection: ClientConnection)
         case Some(_) => entry.release()
         case None =>
           pending.append(entry)
-          if (pending.size == 1) pending.notifyAll()
+          if (pending.size == 1) wakeWaiters()
       }
     }
 
@@ -28,20 +69,12 @@ final class EventQueue private[client] (val connection: ClientConnection)
       stopped = Some(cause)
       pending.foreach(_.release())
       pending.clear()
-      pending.notifyAll()
+      wakeWaiters()
     }
   }
 
   private[client] def hasPending: Boolean =
     pending.synchronized(pending.nonEmpty)
-
-  /** Wait for a reader to collect events for this queue. Closing the queue or a
-   *  connection failure wakes the waiter with an error.
-   */
-  def awaitPending(): Unit = pending.synchronized {
-    while (pending.isEmpty && stopped.isEmpty) pending.wait()
-    stopped.foreach(throw _)
-  }
 
   @tailrec
   private[client] def nextPending(): Option[Incoming] = {
@@ -82,6 +115,7 @@ final class EventQueue private[client] (val connection: ClientConnection)
     } finally session.close()
   }
 
+  /** Also require this Scala queue to be empty before reserving a read. */
   def prepareRead(): Option[PreparedRead] = connection.prepareRead(this)
 
   override def close(): Unit = connection.closeQueue(this)

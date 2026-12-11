@@ -20,6 +20,28 @@ final class ClientConnection private (
   private val dispatchLock = new Object
   private val stateLock = new Object
 
+  /** Guarded by dispatchLock. A native dispatch may ready several queues.
+   *  Detach the batch before unlocking so a wakeup may itself dispatch or close
+   *  a queue.
+   */
+  private var wakes = List.empty[() => Unit]
+
+  private[client] def deferWake(wake: () => Unit): Unit =
+    wakes = wake :: wakes
+
+  private def withWakeups[A](body: => A): A = {
+    var ready = List.empty[() => Unit]
+    try
+      dispatchLock.synchronized {
+        try body
+        finally {
+          ready = wakes
+          wakes = Nil
+        }
+      }
+    finally ready.foreach(_())
+  }
+
   val defaultQueue: EventQueue = new EventQueue(this)
   val display: Proxy[WlDisplay] = new Proxy(defaultQueue, WlDisplay, 0L)
 
@@ -257,6 +279,7 @@ final class ClientConnection private (
     queue
   }
 
+  /** Called under the dispatch lock, including from the native callback. */
   private def failDispatch(cause: Throwable): Throwable =
     stateLock.synchronized {
       dispatchFailure.getOrElse {
@@ -267,7 +290,7 @@ final class ClientConnection private (
     }
 
   /** Route pending events from the display to the senders' Scala queues. */
-  def collectPending(): Unit = dispatchLock.synchronized {
+  def collectPending(): Unit = withWakeups {
     stateLock.synchronized(checkQueue(defaultQueue))
     internal.wlDisplayDispatchPending(displayPtr).left.foreach { errno =>
       throw failDispatch(
@@ -277,14 +300,21 @@ final class ClientConnection private (
     stateLock.synchronized(dispatchFailure.foreach(throw _))
   }
 
-  /** Reserve a socket read if both the native queue and this Scala queue are
-   *  empty. dispatchLock excludes an event in transit between the two queues.
+  /** Reserve a socket read when the native queue is empty, independently of
+   *  events already collected into any Scala queue.
    */
-  def prepareRead(queue: EventQueue = defaultQueue): Option[PreparedRead] =
-    dispatchLock.synchronized {
+  def prepareRead(): Option[PreparedRead] = reserveRead(None)
+
+  /** Also require the selected Scala queue to be empty. */
+  def prepareRead(queue: EventQueue): Option[PreparedRead] =
+    reserveRead(Some(queue))
+
+  /** The dispatch lock excludes an event in transit to the selected queue. */
+  private def reserveRead(queue: Option[EventQueue]): Option[PreparedRead] =
+    withWakeups {
       stateLock.synchronized {
-        checkQueue(queue)
-        if (queue.hasPending) None
+        checkQueue(queue.getOrElse(defaultQueue))
+        if (queue.exists(_.hasPending)) None
         else {
           val reservation =
             new PreparedRead(internal.wlDisplayGetFd(displayPtr), this)
@@ -300,7 +330,11 @@ final class ClientConnection private (
 
   private[client] def readEvents(): Unit =
     internal.wlDisplayReadEvents(displayPtr).left.foreach { errno =>
-      throw failDispatch(new IOException(s"read_events failed (errno=$errno)"))
+      withWakeups {
+        throw failDispatch(
+          new IOException(s"read_events failed (errno=$errno)")
+        )
+      }
     }
 
   private[client] def cancelRead(): Unit =
@@ -321,7 +355,7 @@ final class ClientConnection private (
       activeDispatches -= queue
     }
 
-  private[client] def closeQueue(queue: EventQueue): Unit =
+  private[client] def closeQueue(queue: EventQueue): Unit = withWakeups {
     stateLock.synchronized {
       if (queues.contains(queue)) {
         require(queue ne defaultQueue, "the connection owns its default queue")
@@ -334,8 +368,9 @@ final class ClientConnection private (
         queue.stop(new IllegalStateException("queue is closed"))
       }
     }
+  }
 
-  override def close(): Unit = dispatchLock.synchronized {
+  override def close(): Unit = withWakeups {
     stateLock.synchronized {
       require(
         preparedReads == 0 && activeDispatches.isEmpty,
