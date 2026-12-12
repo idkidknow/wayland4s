@@ -10,12 +10,18 @@ import wayland4s.core.client as Inner
 import java.io.IOException
 import scala.util.Try
 
-/** A single read reservation. Only borrow fd to poll for readiness. */
+/** A single read reservation. After polling fd for input, call one read method
+ *  at most once. Release the reservation before running application handlers.
+ */
 final class PreparedRead[F[_]] private (inner: Inner.PreparedRead)(using
     F: Async[F]
 ) {
   val fd: Int = inner.fd
+
+  /** Read into the native queue. Call collectPending separately. */
   def readInner: F[Unit] = F.blocking(inner.readInner())
+
+  /** Read and collect events into the senders' Scala queues. */
   def read: F[Unit] = F.blocking(inner.read())
 
   private[client] def awaitReadable(connection: ClientConnection[F]): F[Unit] =

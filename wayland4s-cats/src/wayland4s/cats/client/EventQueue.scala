@@ -13,6 +13,20 @@ final class EventQueue[F[_]] private (val toInner: Inner.EventQueue)(using
 ) {
   private val connection = ClientConnection.fromInner[F](toInner.connection)
 
+  /** Reserve a read only when both this queue and the native queue are empty.
+   */
+  def prepareRead: Resource[F, Option[PreparedRead[F]]] =
+    PreparedRead.reserve[F](toInner.prepareRead())
+
+  /** Wait for a reader to collect events for this queue. */
+  def awaitPending: F[Unit] =
+    F.async[Unit] { wake =>
+      F.delay {
+        val registration = toInner.onPending(wake)
+        Some(F.delay(registration.close()))
+      }
+    }
+
   /** Reserve the queue for one consumer across successive deliveries. */
   def openDispatch: Resource[F, DispatchSession[F]] =
     Resource
@@ -31,10 +45,7 @@ final class EventQueue[F[_]] private (val toInner: Inner.EventQueue)(using
   private def turn(session: DispatchSession[F], handler: Handler[F]): F[Int] =
     (connection.collectPending *> session.drain(handler)).flatMap {
       case 0 =>
-        PreparedRead.reserve[F](toInner.prepareRead()).use {
-          case None => connection.collectPending
-          case Some(read) => read.awaitReadable(connection) *> read.read
-        } *> session.drain(handler)
+        connection.readOrCollect(prepareRead) *> session.drain(handler)
       case count =>
         PreparedRead.flush(connection).as(count)
     }

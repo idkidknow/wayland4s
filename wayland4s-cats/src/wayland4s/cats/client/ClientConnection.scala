@@ -2,6 +2,7 @@ package wayland4s.cats.client
 
 import cats.effect.Async
 import cats.effect.Resource
+import cats.syntax.all.*
 import wayland4s.cats.client.protocol.WlDisplay
 import wayland4s.core.client as Inner
 
@@ -17,12 +18,32 @@ final class ClientConnection[F[_]] private (
       .fromAutoCloseable(F.delay(toInner.newEventQueue()))
       .map(EventQueue.fromInner[F])
 
+  /** Borrow the display fd for readiness notification only. */
+  def fd: F[Int] = F.delay(toInner.fd)
+
   def tryFlush: F[ClientConnection.TryFlushResult] = F.delay(toInner.tryFlush())
+
+  /** Reserve a read if the native queue is empty. */
+  def prepareRead: Resource[F, Option[PreparedRead[F]]] =
+    PreparedRead.reserve[F](toInner.prepareRead())
 
   /** Collect native pending events into their respective queues without
    *  invoking application handlers or waiting for input.
    */
   def collectPending: F[Unit] = F.delay(toInner.collectPending())
+
+  /** Collect native pending events or flush, wait for input and read once. This
+   *  never invokes application handlers.
+   */
+  def readOnce: F[Unit] = readOrCollect(prepareRead)
+
+  private[client] def readOrCollect(
+      reservation: Resource[F, Option[PreparedRead[F]]]
+  ): F[Unit] =
+    reservation.use {
+      case None => collectPending <* PreparedRead.flush(this)
+      case Some(read) => read.awaitReadable(this) *> read.read
+    }
 }
 
 object ClientConnection {

@@ -262,6 +262,13 @@ final class ClientConnection private (
     }
   }
 
+  /** The display owns this descriptor. Only use it for readiness notification.
+   */
+  def fd: Int = stateLock.synchronized {
+    resolve(display)
+    internal.wlDisplayGetFd(displayPtr)
+  }
+
   /** The caller must hold stateLock. */
   private def checkQueue(queue: EventQueue): Unit = {
     require(
