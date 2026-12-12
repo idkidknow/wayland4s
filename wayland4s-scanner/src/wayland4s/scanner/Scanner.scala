@@ -13,6 +13,7 @@ import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
+import scala.annotation.tailrec
 import scala.meta.Source
 
 @ProgName("core")
@@ -43,9 +44,36 @@ final case class CatsOptions(
     corePackage: String,
 )
 
+@ProgName("batch")
+@ArgsName("-- COMMAND ARGS... [-- COMMAND ARGS...]...")
+@HelpMessage(
+  "Run multiple core or cats commands in one process. Prefix each command with --."
+)
+final case class BatchOptions()
+
 object Scanner extends CommandsEntryPoint {
   def progName = "wayland4s-scanner"
-  def commands = Seq(Core, Cats)
+  def commands = Seq(Core, Cats, Batch)
+
+  private object Batch extends Command[BatchOptions] {
+    private def invoke[A](command: Command[A], args: Seq[String]): Unit =
+      command.parser.detailedParse(args).fold(command.error, command.run.tupled)
+
+    def run(options: BatchOptions, remaining: RemainingArgs): Unit = {
+      if (remaining.remaining.nonEmpty) fail("expected -- before each command")
+
+      @tailrec def loop(args: Seq[String]): Unit = {
+        val (command, rest) = args.span(_ != "--")
+        command match {
+          case "core" +: args => invoke(Core, args)
+          case "cats" +: args => invoke(Cats, args)
+          case _ => fail("expected a core or cats command after --")
+        }
+        if (rest.nonEmpty) loop(rest.tail)
+      }
+      loop(remaining.unparsed)
+    }
+  }
 
   private object Core extends Command[CoreOptions] {
     def run(options: CoreOptions, remaining: RemainingArgs): Unit =
@@ -64,6 +92,11 @@ object Scanner extends CommandsEntryPoint {
     }
   }
 
+  private lazy val bundledCore = for {
+    pkg <- PackageName.parse("wayland4s.core.client.protocol")
+    protocol <- ProtocolXML.readCore()
+  } yield ProtocolInput(protocol, pkg)
+
   private def generate(
       options: CoreOptions,
       remaining: RemainingArgs,
@@ -80,19 +113,12 @@ object Scanner extends CommandsEntryPoint {
       pkg <- PackageName.parse(options.`package`)
       corePkg <- corePackage.traverse(PackageName.parse)
       target <- readInput(targetPath, corePkg.getOrElse(pkg))
-      core <- Option
-        .unless(options.noImportCore)("wayland4s.core.client.protocol")
-        .traverse { name =>
-          for {
-            pkg <- PackageName.parse(name)
-            protocol <- ProtocolXML.readCore()
-          } yield ProtocolInput(protocol, pkg)
-        }
+      core <- Option.unless(options.noImportCore)(bundledCore).sequence
       imports <- options.importProtocol.traverse(readImport)
       interfaces <- ProtocolResolver
         .resolve(target, core.toList ++ imports)
         .toEither
-        .leftMap(_.mkString_("\n"))
+        .leftMap(_.map(error => s"$targetPath: $error").mkString_("\n"))
       _ <- Either
         .catchNonFatal {
           write(

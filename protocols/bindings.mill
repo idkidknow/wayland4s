@@ -2,37 +2,57 @@ package build.protocols
 
 import build.`wayland4s-scanner` as scanner
 import mill.*
+import mill.util.Jvm
 
-trait ProtocolBindings extends Module {
-  def xml: T[PathRef]
-  def corePackage: String
-  def catsPackage: String
-  def scannerArgs: Seq[String] = Seq.empty
+final case class ProtocolBinding(
+    xml: os.Path,
+    corePackage: String,
+    catsPackage: String,
+    imports: Seq[(os.Path, String)] = Seq.empty,
+    importCore: Boolean = true,
+) {
+  def coreArgs(dest: os.Path): Seq[String] =
+    args(dest, "core", corePackage)
 
-  def importProtocols: Seq[ProtocolBindings] = Seq.empty
+  def catsArgs(dest: os.Path): Seq[String] =
+    args(dest, "cats", catsPackage, "--core-package", corePackage)
 
-  def coreBindings = Task {
-    generate("core", corePackage)()
-  }
-
-  def catsBindings = Task {
-    generate("cats", catsPackage, "--core-package", corePackage)()
-  }
-
-  private def generate(
+  private def args(
+      dest: os.Path,
       command: String,
       pkg: String,
-      args: String*
-  ): Task[PathRef] = Task.Anon {
-    val output =
-      Task.dest / os.RelPath(pkg.replace('.', '/')) / "bindings.scala"
-    val options = Seq(command, "--package", pkg) ++ args
-    val importedXml = Task.sequence(importProtocols.map(_.xml))()
-    val imports = importProtocols.zip(importedXml).flatMap { (binding, xml) =>
-      Seq("--import-protocol", s"${xml.path}=${binding.corePackage}")
+      extra: String*
+  ): Seq[String] = {
+    val output = dest / os.RelPath(pkg.replace('.', '/')) / "bindings.scala"
+    val options = Seq(command, "--package", pkg) ++ extra
+    val dependencies = imports.flatMap { (path, name) =>
+      Seq("--import-protocol", s"$path=$name")
     }
-    val files = Seq("--output", output.toString, xml().path.toString)
-    scanner.runner().run(options ++ scannerArgs ++ imports ++ files)
+    options ++ Option.unless(importCore)("--no-import-core") ++ dependencies ++
+      Seq("--output", output.toString, xml.toString)
+  }
+}
+
+trait ProtocolBindings extends Module {
+  def bindings: Task[Seq[ProtocolBinding]]
+
+  def coreSources = Task { generate(_.coreArgs(_))() }
+  def catsSources = Task { generate(_.catsArgs(_))() }
+
+  private def generate(
+      args: (ProtocolBinding, os.Path) => Seq[String]
+  ): Task[PathRef] = Task.Anon {
+    val commands =
+      bindings().flatMap(binding => "--" +: args(binding, Task.dest))
+    Jvm.callProcess(
+      mainClass = scanner.finalMainClass(),
+      mainArgs = "batch" +: commands,
+      javaHome = scanner.javaHome().map(_.path),
+      jvmArgs = scanner.forkArgs(),
+      classPath = scanner.runClasspath().map(_.path),
+      cwd = Task.dest,
+      propagateEnv = false,
+    )
     PathRef(Task.dest)
   }
 }

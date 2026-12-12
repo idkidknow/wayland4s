@@ -4,12 +4,18 @@ import build.`wayland4s-scanner` as scanner
 import mill.*
 
 object wayland extends ProtocolBindings {
-  def xml = Task { scanner.bundledProtocol() }
-  def corePackage = "wayland4s.core.client.protocol"
-  def catsPackage = "wayland4s.cats.client.protocol"
-  override def scannerArgs = Seq("--no-import-core")
+  def bindings = Task.Anon {
+    Seq(
+      ProtocolBinding(
+        scanner.bundledProtocol().path,
+        "wayland4s.core.client.protocol",
+        "wayland4s.cats.client.protocol",
+        importCore = false,
+      )
+    )
+  }
 }
 
-object official extends OfficialProtocols
+object official extends OfficialProtocols with ProtocolBindings
 
-object wlr extends WlrProtocols
+object wlr extends WlrProtocols with ProtocolBindings

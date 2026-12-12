@@ -2,7 +2,7 @@ package build.`wayland4s-core`
 
 import build.JextractModule
 import build.WaylandNativeModule
-import build.WaylandPlatformModule
+import build.protocols.ProtocolLibrary
 import build.protocols.wayland
 import mill.*
 
@@ -21,10 +21,8 @@ def waylandIncludeDir = Task {
   PathRef(os.Path(waylandIncludeDirStr())).withRevalidateOnce
 }
 
-trait CoreModule extends WaylandPlatformModule {
-  override def generatedSources = Task {
-    super.generatedSources() :+ wayland.coreBindings()
-  }
+trait CoreModule extends ProtocolLibrary {
+  def protocolSources = wayland.coreSources
 }
 
 object jvm extends CoreModule with JextractModule {

@@ -2,17 +2,14 @@ package build.`wayland4s-cats`
 
 import build.JextractModule
 import build.WaylandNativeModule
-import build.WaylandPlatformModule
 import build.`wayland4s-core` as core
+import build.protocols.ProtocolLibrary
 import build.protocols.wayland
-import mill.*
 import mill.scalalib.*
 
-trait CatsModule extends WaylandPlatformModule {
+trait CatsModule extends ProtocolLibrary {
   def mvnDeps = Seq(mvn"org.typelevel::cats-effect::3.7.1")
-  override def generatedSources = Task {
-    super.generatedSources() :+ wayland.catsBindings()
-  }
+  def protocolSources = wayland.catsSources
 }
 
 object jvm extends CatsModule with JextractModule {
