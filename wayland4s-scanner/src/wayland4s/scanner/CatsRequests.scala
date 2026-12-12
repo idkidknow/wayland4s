@@ -6,7 +6,8 @@ import scala.meta.dialects.Scala3
 
 private[scanner] object CatsRequests {
   private def members(corePkg: PackageName, i: ClientInterface): List[Stat] = {
-    val t = QualifiedName(corePkg.rooted, i.name).tpe
+    val core = QualifiedName(corePkg.rooted, i.name)
+    val t = core.tpe
     val (constructors, ordinary) =
       i.requests.partition(_.constructor.isDefined)
     def adapters(
@@ -18,9 +19,9 @@ private[scanner] object CatsRequests {
         q"extension [F[_]](__self: $receiver) { ..$members }"
       }
 
-    List(
+    CatsEvents.interface(core, i) ++ List(
       adapters(t"$CatsCreationRequests[F, $t]", constructors),
-      adapters(t"${RuntimeRefs.CatsRequests}[F, $t]", ordinary),
+      adapters(t"${CatsProxy.tpe}[F, $t]", ordinary),
     ).flatten
   }
 

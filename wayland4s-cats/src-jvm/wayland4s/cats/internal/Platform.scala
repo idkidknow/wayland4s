@@ -1,9 +1,11 @@
 package wayland4s.cats.internal
 
-import wayland4s.core.internal.Errno
-
 import java.io.IOException
 import java.lang.foreign.Arena
+import java.lang.foreign.Linker
+import java.lang.foreign.MemoryLayout
+import java.lang.foreign.MemorySegment
+import java.lang.foreign.ValueLayout
 import scala.util.Using
 
 private[internal] object Platform extends PlatformAPI {
@@ -17,22 +19,36 @@ private[internal] object Platform extends PlatformAPI {
 
   def closeFd(fd: Int): Unit = { c.close(fd); () }
 
-  private val eventFdWrite = Errno.capturing(
+  private val linker = Linker.nativeLinker()
+  private val captureErrno = Linker.Option.captureCallState("errno")
+  private val stateLayout = Linker.Option.captureStateLayout()
+  private val errnoOffset =
+    stateLayout.byteOffset(MemoryLayout.PathElement.groupElement("errno"))
+  private val eventFdWrite = linker.downcallHandle(
     c.eventfd_write$address(),
     c.eventfd_write$descriptor(),
+    captureErrno,
   )
   private val pollHandle =
-    Errno.capturing(c.poll$address(), c.poll$descriptor())
+    linker.downcallHandle(c.poll$address(), c.poll$descriptor(), captureErrno)
 
-  private def retryInterrupted(call: => Int): Unit = {
-    var result = call
-    while (result < 0 && Errno.value == c.EINTR()) result = call
+  private def retryInterrupted(
+      arena: Arena
+  )(call: MemorySegment => Int): Unit = {
+    val state = arena.allocate(stateLayout)
+    def errno = state.get(ValueLayout.JAVA_INT, errnoOffset)
+    var result = call(state)
+    while (result < 0 && errno == c.EINTR()) result = call(state)
     if (result < 0)
-      throw new IOException(s"socket readiness failed (errno=${Errno.value})")
+      throw new IOException(s"socket readiness failed (errno=$errno)")
   }
 
   def signalEventFd(wake: Int): Unit =
-    retryInterrupted(eventFdWrite.invokeExact(Errno.buffer, wake, 1L): Int)
+    Using.resource(Arena.ofConfined()) { arena =>
+      retryInterrupted(arena)(state =>
+        eventFdWrite.invokeExact(state, wake, 1L): Int
+      )
+    }
 
   val POLLIN: Short = c.POLLIN().toShort
   val POLLOUT: Short = c.POLLOUT().toShort
@@ -45,7 +61,9 @@ private[internal] object Platform extends PlatformAPI {
       pollfd.events(fds, events)
       pollfd.fd(control, wake)
       pollfd.events(control, POLLIN)
-      retryInterrupted(pollHandle.invokeExact(Errno.buffer, fds, 2L, -1): Int)
+      retryInterrupted(arena)(state =>
+        pollHandle.invokeExact(state, fds, 2L, -1): Int
+      )
       val revents = pollfd.revents(fds)
       (revents & (POLLIN | c.POLLERR() | c.POLLHUP() | c.POLLNVAL())) != 0
     }

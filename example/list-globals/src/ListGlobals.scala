@@ -2,13 +2,10 @@ package wayland4s.example
 
 import cats.effect.IO
 import cats.effect.IOApp
-import wayland4s.cats.ClientConnection
-import wayland4s.cats.localProxy
-import wayland4s.cats.protocol.getRegistry
-import wayland4s.cats.requests
-import wayland4s.core.client.Incoming
-import wayland4s.core.client.protocol.WlRegistry.Event.Global
-import wayland4s.core.client.protocol.WlRegistry.Event.GlobalRemove
+import wayland4s.cats.client.*
+import wayland4s.cats.client.protocol.*
+import wayland4s.cats.client.protocol.WlRegistry.Event.Global
+import wayland4s.cats.client.protocol.WlRegistry.Event.GlobalRemove
 
 import scala.collection.immutable.VectorMap
 
@@ -32,19 +29,18 @@ object ListGlobals extends IOApp.Simple {
   private def discover: IO[Vector[Global]] = {
     val session = for {
       connection <- ClientConnection.connect[IO]()
-      registry <- localProxy(connection.display.requests[IO].getRegistry)
+      registry <- connection.display.getRegistry.local
     } yield (connection, registry)
 
     session.use { (connection, registry) =>
       for {
         found <- IO.ref(VectorMap.empty[Int, Global])
-        _ <- connection.defaultQueue.roundtrip {
-          case Incoming.From(`registry`, g: Global) =>
+        _ <- connection.defaultQueue.roundtrip(registry.events.handle {
+          case g: Global =>
             found.update(_.updated(g.name, g))
-          case Incoming.From(`registry`, GlobalRemove(name)) =>
+          case GlobalRemove(name) =>
             found.update(_.removed(name))
-          case _ => IO.unit
-        }
+        })
         globals <- found.get
       } yield globals.values.toVector
     }

@@ -6,23 +6,15 @@ import cats.effect.IOApp
 import cats.effect.Resource
 import cats.effect.std.NonEmptyHotswap
 import cats.syntax.all.*
-import wayland4s.cats.ClientConnection
-import wayland4s.cats.localProxy
-import wayland4s.cats.protocol.bind
-import wayland4s.cats.protocol.getKeyboard
-import wayland4s.cats.requests
-import wayland4s.cats.takeAsResource
-import wayland4s.cats.protocol.getRegistry
-import wayland4s.core.client.protocol.WlRegistry.Event.Global
-import wayland4s.core.client.protocol.WlRegistry.Event.GlobalRemove
-import scala.collection.immutable.VectorMap
-import wayland4s.core.client.Incoming
-import wayland4s.core.client.Proxy
-import wayland4s.core.client.protocol.WlKeyboard
-import wayland4s.core.client.protocol.WlSeat
+import wayland4s.cats.client.*
+import wayland4s.cats.client.protocol.*
+import wayland4s.cats.client.protocol.WlRegistry.Event.Global
+import wayland4s.cats.client.protocol.WlRegistry.Event.GlobalRemove
 
 import java.io.FileInputStream
 import java.io.IOException
+
+import scala.collection.immutable.VectorMap
 import scala.util.Using
 
 object DumpKeymap extends IOApp {
@@ -39,56 +31,45 @@ object DumpKeymap extends IOApp {
 
   private def dumpKeymap(c: ClientConnection[IO]): IO[Unit] = {
     val keyboard = for {
-      registry <- localProxy(c.display.requests[IO].getRegistry)
+      registry <- c.display.getRegistry.local
       found <- Resource.eval(IO.ref(VectorMap.empty[Int, Global]))
-      _ <- Resource.eval(c.defaultQueue.roundtrip {
-        case Incoming.From(`registry`, g: Global) =>
+      _ <- Resource.eval(c.defaultQueue.roundtrip(registry.events.handle {
+        case g: Global =>
           found.update(_.updated(g.name, g))
-        case Incoming.From(`registry`, GlobalRemove(name)) =>
+        case GlobalRemove(name) =>
           found.update(_.removed(name))
-        case _ => IO.unit
-      })
+      }))
       globals <- Resource.eval(found.get.map(_.values.toVector))
       seats <- globals.filter(_.interface == WlSeat.name).traverse { global =>
-        localProxy(
-          registry
-            .requests[IO]
-            .createOn(c.defaultQueue)
-            .bind(global.name, WlSeat, 1)
-        )
+        registry.bind(global.name, WlSeat, 1).local
       }
       seat <- Resource.eval {
         for {
-          available <- IO.ref(Set.empty[Proxy[?]])
-          _ <- c.defaultQueue.roundtrip {
-            case Incoming.From(seat, WlSeat.Event.Capabilities(caps)) =>
+          available <- IO.ref(Set.empty[Proxy[IO, WlSeat]])
+          _ <- c.defaultQueue.roundtrip(WlSeat.events[IO].collect {
+            case (seat, WlSeat.Event.Capabilities(caps)) =>
               available.update(active =>
                 if (caps.contains(WlSeat.Capability.Keyboard)) active + seat
                 else active - seat
               )
-            case _ => IO.unit
-          }
+          })
           active <- available.get
           seat <- IO.fromOption(seats.find(active.contains))(
             new IOException("No Wayland seat has a keyboard")
           )
         } yield seat
       }
-      keyboard <- localProxy(seat.requests[IO].getKeyboard)
+      keyboard <- seat.getKeyboard.local
     } yield keyboard
 
     keyboard.use { kbd =>
       NonEmptyHotswap.empty[IO, (Int, Long)].use { keymap =>
-        c.defaultQueue.roundtrip {
-          case Incoming.From(
-                `kbd`,
-                WlKeyboard.Event.Keymap(format, fd, size),
-              ) =>
+        val handler = kbd.events.collect {
+          case WlKeyboard.Event.Keymap(format, fd, size) =>
             format match {
               case WlKeyboard.KeymapFormat.XkbV1 =>
                 keymap.swap(
-                  fd.takeAsResource[IO]
-                    .map(n => Some((n, Integer.toUnsignedLong(size))))
+                  fd.take.map(n => Some((n, Integer.toUnsignedLong(size))))
                 )
               case WlKeyboard.KeymapFormat.NoKeymap => keymap.clear
               case other =>
@@ -96,8 +77,8 @@ object DumpKeymap extends IOApp {
                   new IOException(s"Unknown keymap format ${other.bits}")
                 )
             }
-          case _ => IO.unit
-        } *> keymap.get.use {
+        }
+        c.defaultQueue.roundtrip(handler) *> keymap.get.use {
           case None =>
             IO.raiseError(
               new IOException("The compositor did not supply an XKB keymap")

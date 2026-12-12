@@ -6,7 +6,7 @@ import mill.*
 object wayland extends ProtocolBindings {
   def xml = Task { scanner.bundledProtocol() }
   def corePackage = "wayland4s.core.client.protocol"
-  override def catsPackage = "wayland4s.cats"
+  override def catsPackage = "wayland4s.cats.client"
   def catsObjectName = "protocol"
   override def scannerArgs = Seq("--no-import-core")
 }

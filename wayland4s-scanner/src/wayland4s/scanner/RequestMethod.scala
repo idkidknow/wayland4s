@@ -6,11 +6,6 @@ import scala.meta.dialects.Scala3
 import ScalaSource.*
 
 private[scanner] object RequestMethod {
-  private def result(request: ClientRequest): Type =
-    request.constructor.fold[Type](t"Unit")(c =>
-      t"$Proxy[${ArgumentType.created(c)}]"
-    )
-
   private def definition(
       request: ClientRequest,
       returnType: Type,
@@ -28,19 +23,40 @@ private[scanner] object RequestMethod {
   }
 
   def suspended(owner: xml.Name, request: ClientRequest): Defn.Def = {
-    val args = request.params.map(p => Term.Name(p.name.value))
+    val params =
+      request.message.args.flatMap(ArgumentType.catsRequestParameters)
+    val args = request.message.args.flatMap { arg =>
+      val n = arg.name
+      arg.kind match {
+        case Constructor.Dynamic =>
+          List(q"__interface.descriptor", q"__version")
+        case Constructor.Static(_) => Nil
+        case ValueType.Object(_, true) =>
+          List(q"$n.map(_.toInner)")
+        case ValueType.Object(_, false) =>
+          List(q"$n.toInner")
+        case _ => List(n)
+      }
+    }
     val call =
       if (request.constructor.contains(Constructor.Dynamic))
         q"_.${request.name}[J](..$args)"
       else q"_.${request.name}(..$args)"
-    val body =
-      if (request.constructor.isDefined) q"__self.runCreation($call)"
-      else q"__self.run($call)"
+    val (returnType, body) = request.constructor match {
+      case None =>
+        (t"F[Unit]", q"$CatsClientRequests.send(__self)($call)")
+      case Some(constructor) =>
+        val target = ArgumentType.created(constructor)
+        (
+          t"$CatsCreation[F, $target]",
+          q"$CatsClientRequests.construct(__self)($call)",
+        )
+    }
     val targetName = Lit.String(s"${owner.value}_${request.name.value}")
     definition(
       request,
-      t"F[${result(request)}]",
-      Option.when(request.params.nonEmpty)(request.params).toList,
+      returnType,
+      Option.when(params.nonEmpty)(params).toList,
       body,
       List(mod"@_root_.scala.annotation.targetName($targetName)"),
     )
@@ -92,7 +108,14 @@ private[scanner] object RequestMethod {
       if (request.constructor.isDefined) t"$CreationRequests[$owner]"
       else t"$Proxy[$owner]"
     val method =
-      definition(request, result(request), List(request.params), body)
+      definition(
+        request,
+        request.constructor.fold[Type](t"Unit")(c =>
+          t"$Proxy[${ArgumentType.created(c)}]"
+        ),
+        List(request.params),
+        body,
+      )
     q"extension (__self: $receiver) { $method }"
   }
 

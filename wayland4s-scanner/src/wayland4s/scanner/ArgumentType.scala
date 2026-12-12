@@ -21,6 +21,30 @@ private[scanner] object ArgumentType {
         List(param"${arg.name}: ${scalaType(kind, event = false)}")
     }
 
+  private def catsProxy(ref: Option[QualifiedName]): Type =
+    t"${CatsProxy.tpe}[F, ${ref.fold[Type](t"?")(_.tpe)}]"
+
+  def catsRequestParameters(arg: Argument[RequestArgType]): List[Term.Param] =
+    arg.kind match {
+      case Constructor.Dynamic =>
+        List(param"__interface: $CatsInterface[J]", param"__version: Int")
+      case ValueType.Object(ref, nullable) =>
+        val proxy = catsProxy(ref)
+        val tpe = if (nullable) t"Option[$proxy]" else proxy
+        List(param"${arg.name}: $tpe")
+      case _ => requestParameters(arg)
+    }
+
+  def catsEventField(arg: Argument[EventArgType]): Term.Param = {
+    val tpe = arg.kind match {
+      case Constructor.Static(ref) => catsProxy(Some(ref))
+      case ValueType.Object(ref, _) => t"Option[${catsProxy(ref)}]"
+      case ValueType.Fd => t"${CatsFd.tpe}[F]"
+      case kind: ValueType => scalaType(kind, event = true)
+    }
+    param"${arg.name}: $tpe"
+  }
+
   def eventField(arg: Argument[EventArgType]): Term.Param = {
     val tpe = arg.kind match {
       case Constructor.Static(ref) => t"$Proxy[${ref.tpe}]"

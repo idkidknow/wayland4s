@@ -6,7 +6,7 @@ import scala.meta.*
 private[scanner] object RuntimeRefs {
   private val Core = q"_root_.wayland4s.core"
   private val Client = q"$Core.client"
-  private val Cats = q"_root_.wayland4s.cats"
+  private val Cats = q"_root_.wayland4s.cats.client"
 
   private def ref(pkg: Term.Ref, name: String) =
     QualifiedName(pkg, Type.Name(name))
@@ -26,5 +26,10 @@ private[scanner] object RuntimeRefs {
   val RequestArg = ref(Client, "RequestArg").term
 
   val CatsCreationRequests = ref(Cats, "CreationRequests").tpe
-  val CatsRequests = ref(Cats, "Requests").tpe
+  val CatsProxy = ref(Cats, "Proxy")
+  val CatsFd = ref(Cats, "Fd")
+  val CatsInterface = ref(Cats, "Interface").tpe
+  val CatsEventsType = ref(Cats, "Events").tpe
+  val CatsCreation = ref(Cats, "Creation").tpe
+  val CatsClientRequests = ref(Cats, "ClientRequests").term
 }
