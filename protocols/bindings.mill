@@ -6,42 +6,33 @@ import mill.*
 trait ProtocolBindings extends Module {
   def xml: T[PathRef]
   def corePackage: String
-  def catsPackage: String = corePackage
-  def catsObjectName: String
+  def catsPackage: String
   def scannerArgs: Seq[String] = Seq.empty
 
   def importProtocols: Seq[ProtocolBindings] = Seq.empty
 
   def coreBindings = Task {
-    generate(corePackage, "bindings.scala", "core", "--package", corePackage)()
+    generate("core", corePackage)()
   }
 
   def catsBindings = Task {
-    generate(
-      catsPackage,
-      s"$catsObjectName.scala",
-      "cats",
-      "--package",
-      catsPackage,
-      "--core-package",
-      corePackage,
-      "--object-name",
-      catsObjectName,
-    )()
+    generate("cats", catsPackage, "--core-package", corePackage)()
   }
 
   private def generate(
+      command: String,
       pkg: String,
-      filename: String,
       args: String*
   ): Task[PathRef] = Task.Anon {
-    val output = Task.dest / os.RelPath(pkg.replace('.', '/')) / filename
+    val output =
+      Task.dest / os.RelPath(pkg.replace('.', '/')) / "bindings.scala"
+    val options = Seq(command, "--package", pkg) ++ args
     val importedXml = Task.sequence(importProtocols.map(_.xml))()
     val imports = importProtocols.zip(importedXml).flatMap { (binding, xml) =>
       Seq("--import-protocol", s"${xml.path}=${binding.corePackage}")
     }
     val files = Seq("--output", output.toString, xml().path.toString)
-    scanner.runner().run(args ++ scannerArgs ++ imports ++ files)
+    scanner.runner().run(options ++ scannerArgs ++ imports ++ files)
     PathRef(Task.dest)
   }
 }

@@ -82,8 +82,8 @@ trait ProtocolCollection extends Module { collection =>
   trait Binding extends Cross.Module[String] with ProtocolBindings {
     private def spec = byId(crossValue)
     def xml = Task { PathRef(checkedUpstream().path / os.RelPath(spec.path)) }
-    def corePackage = s"wayland4s.protocols.${spec.id}"
-    def catsObjectName = "syntax"
+    def corePackage = s"wayland4s.protocols.core.client.${spec.id}"
+    def catsPackage = s"wayland4s.protocols.cats.client.${spec.id}"
     override def importProtocols = spec.imports.map { id =>
       (collection +: dependencies)
         .find(_.byId.contains(id))

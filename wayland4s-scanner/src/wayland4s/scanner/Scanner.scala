@@ -14,7 +14,6 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
 import scala.meta.Source
-import scala.meta.Term
 
 @ProgName("core")
 @ArgsName("PROTOCOL.xml")
@@ -37,15 +36,11 @@ final case class CoreOptions(
 
 @ProgName("cats")
 @ArgsName("PROTOCOL.xml")
-@HelpMessage("Generate Cats Effect extensions for core client bindings.")
+@HelpMessage("Generate Cats Effect client bindings.")
 final case class CatsOptions(
     @Recurse common: CoreOptions,
-    @HelpMessage("Package of the core bindings. Defaults to --package.")
-    corePackage: Option[String] = None,
-    @HelpMessage(
-      "Name of the object containing the extensions. Defaults to cats."
-    )
-    objectName: String = "cats",
+    @HelpMessage("Package of the core bindings.")
+    corePackage: String,
 )
 
 object Scanner extends CommandsEntryPoint {
@@ -61,19 +56,11 @@ object Scanner extends CommandsEntryPoint {
 
   private object Cats extends Command[CatsOptions] {
     def run(options: CatsOptions, remaining: RemainingArgs): Unit = {
-      val name = options.objectName
-      if (!name.matches("[a-zA-Z_][a-zA-Z0-9_]*"))
-        fail(s"invalid object name: $name")
-      generate(options.common, remaining, options.corePackage) {
-        (pkg, target, interfaces) =>
-          if (
-            pkg.value == target.pkg.value && interfaces.exists(
-              _.name.value == name
-            )
-          )
-            fail(s"object name conflicts with a protocol interface: $name")
-          CatsRequests.source(pkg, target, interfaces, Term.Name(name))
-      }
+      if (options.common.`package` == options.corePackage)
+        fail("--package and --core-package must be different")
+      generate(options.common, remaining, Some(options.corePackage))(
+        CatsGenerator.generate
+      )
     }
   }
 

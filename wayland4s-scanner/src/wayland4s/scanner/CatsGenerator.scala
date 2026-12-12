@@ -4,7 +4,7 @@ import RuntimeRefs.*
 import scala.meta.*
 import scala.meta.dialects.Scala3
 
-private[scanner] object CatsRequests {
+private[scanner] object CatsGenerator {
   private def members(corePkg: PackageName, i: ClientInterface): List[Stat] = {
     val core = QualifiedName(corePkg.rooted, i.name)
     val t = core.tpe
@@ -25,17 +25,16 @@ private[scanner] object CatsRequests {
     ).flatten
   }
 
-  def source(
+  def generate(
       pkg: PackageName,
       target: ProtocolInput,
       interfaces: List[ClientInterface],
-      objectName: Term.Name,
   ): Source = {
-    val extensions = interfaces.flatMap(members(target.pkg, _))
+    val definitions = interfaces.flatMap(members(target.pkg, _))
     ScalaSource(
       pkg.ref,
       target.protocol.copyright,
-      List(q"object $objectName { ..$extensions }"),
+      definitions,
     )
   }
 }
