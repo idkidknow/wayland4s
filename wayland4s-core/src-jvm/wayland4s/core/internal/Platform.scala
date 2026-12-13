@@ -16,6 +16,7 @@ private[internal] object Platform extends PlatformAPI {
   opaque type WlArray <: AnyRef = MemorySegment
   opaque type WlProxy <: Address = MemorySegment
   opaque type WlDisplay <: WlProxy = MemorySegment
+  opaque type WlEventQueue <: AnyRef = MemorySegment
 
   import Errno.capturing
 
@@ -201,24 +202,63 @@ private[internal] object Platform extends PlatformAPI {
   def isWouldBlock(errno: Int): Boolean =
     errno == c.EAGAIN() || errno == c.EWOULDBLOCK()
 
-  private lazy val wl_display_dispatch_pending_handle = capturing(
-    c.wl_display_dispatch_pending$address(),
-    c.wl_display_dispatch_pending$descriptor(),
-  )
-  def wlDisplayDispatchPending(display: WlDisplay): Either[Int, Int] =
-    displayCall(wl_display_dispatch_pending_handle, display)
+  def wlDisplayCreateQueue(display: WlDisplay): WlEventQueue = {
+    val ptr = c.wl_display_create_queue(display)
+    if (ptr.address() == 0)
+      throw new OutOfMemoryError("could not create Wayland queue")
+    ptr
+  }
 
-  private lazy val defaultPrepareHandle = capturing(
-    c.wl_display_prepare_read$address(),
-    c.wl_display_prepare_read$descriptor(),
+  def wlEventQueueDestroy(queue: WlEventQueue): Unit =
+    c.wl_event_queue_destroy(queue)
+
+  def wlProxyCreateWrapper(proxy: WlProxy): WlProxy = {
+    val wrapper = c.wl_proxy_create_wrapper(proxy)
+    if (wrapper.address() == 0)
+      throw new OutOfMemoryError("could not create proxy wrapper")
+    wrapper
+  }
+
+  def wlProxySetQueue(proxy: WlProxy, queue: WlEventQueue): Unit =
+    c.wl_proxy_set_queue(proxy, queue)
+
+  def wlProxyWrapperDestroy(wrapper: WlProxy): Unit =
+    c.wl_proxy_wrapper_destroy(wrapper)
+
+  private lazy val wl_display_dispatch_queue_pending_handle = capturing(
+    c.wl_display_dispatch_queue_pending$address(),
+    c.wl_display_dispatch_queue_pending$descriptor(),
   )
-  def wlDisplayPrepareRead(display: WlDisplay): Boolean = {
-    val result = defaultPrepareHandle.invokeExact(Errno.buffer, display): Int
+  def wlDisplayDispatchQueuePending(
+      display: WlDisplay,
+      queue: WlEventQueue,
+  ): Either[Int, Int] = {
+    val result = wl_display_dispatch_queue_pending_handle.invokeExact(
+      Errno.buffer,
+      display,
+      queue,
+    ): Int
+    if (result < 0) Left(Errno.value) else Right(result)
+  }
+
+  private lazy val wl_display_prepare_read_queue_handle = capturing(
+    c.wl_display_prepare_read_queue$address(),
+    c.wl_display_prepare_read_queue$descriptor(),
+  )
+  def wlDisplayPrepareReadQueue(
+      display: WlDisplay,
+      queue: WlEventQueue,
+  ): Boolean = {
+    val result = wl_display_prepare_read_queue_handle.invokeExact(
+      Errno.buffer,
+      display,
+      queue,
+    ): Int
     val error = Errno.value
     if (result == 0) true
     else if (isWouldBlock(error)) false
     else
-      throw new java.io.IOException(s"prepare_read failed (errno=$error)")
+      throw new java.io.IOException(s"prepare_read_queue failed (errno=$error)")
   }
   def wlDisplayGetFd(display: WlDisplay): Int =
     c.wl_display_get_fd(display)

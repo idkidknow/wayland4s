@@ -16,6 +16,7 @@ import c.aliases.wl_dispatcher_func_t
 import c.functions as wl
 import c.structs.wl_array
 import c.structs.wl_display
+import c.structs.wl_event_queue
 import c.structs.wl_interface
 import c.structs.wl_message
 import c.unions.wl_argument
@@ -29,6 +30,7 @@ private[internal] object Platform extends PlatformAPI {
   opaque type WlArray <: AnyRef = Ptr[wl_array]
   opaque type WlProxy <: Address = Ptr[?]
   opaque type WlDisplay <: WlProxy = Ptr[wl_display]
+  opaque type WlEventQueue <: AnyRef = Ptr[wl_event_queue]
 
   def wlDisplayConnect(name: CString | Null): Either[Int, WlDisplay] = {
     val display = BlockingDisplay.wl_display_connect(name)
@@ -192,18 +194,47 @@ private[internal] object Platform extends PlatformAPI {
   def isWouldBlock(errno: Int): Boolean =
     errno == EAGAIN || errno == EWOULDBLOCK
 
-  def wlDisplayDispatchPending(display: WlDisplay): Either[Int, Int] = {
-    val result = wl.wl_display_dispatch_pending(display)
+  def wlDisplayCreateQueue(display: WlDisplay): WlEventQueue = {
+    val ptr = wl.wl_display_create_queue(display)
+    if (ptr == null)
+      throw new OutOfMemoryError("could not create Wayland queue")
+    ptr
+  }
+
+  def wlEventQueueDestroy(queue: WlEventQueue): Unit =
+    wl.wl_event_queue_destroy(queue)
+
+  def wlProxyCreateWrapper(proxy: WlProxy): WlProxy = {
+    val wrapper = wl.wl_proxy_create_wrapper(cast(proxy))
+    if (wrapper == null)
+      throw new OutOfMemoryError("could not create proxy wrapper")
+    wrapper
+  }
+
+  def wlProxySetQueue(proxy: WlProxy, queue: WlEventQueue): Unit =
+    wl.wl_proxy_set_queue(cast(proxy), queue)
+
+  def wlProxyWrapperDestroy(wrapper: WlProxy): Unit =
+    wl.wl_proxy_wrapper_destroy(cast(wrapper))
+
+  def wlDisplayDispatchQueuePending(
+      display: WlDisplay,
+      queue: WlEventQueue,
+  ): Either[Int, Int] = {
+    val result = wl.wl_display_dispatch_queue_pending(display, queue)
     if (result < 0) Left(errno) else Right(result)
   }
 
-  def wlDisplayPrepareRead(display: WlDisplay): Boolean = {
-    val result = wl.wl_display_prepare_read(display)
+  def wlDisplayPrepareReadQueue(
+      display: WlDisplay,
+      queue: WlEventQueue,
+  ): Boolean = {
+    val result = wl.wl_display_prepare_read_queue(display, queue)
     val error = errno
     if (result == 0) true
     else if (isWouldBlock(error)) false
     else
-      throw new java.io.IOException(s"prepare_read failed (errno=$error)")
+      throw new java.io.IOException(s"prepare_read_queue failed (errno=$error)")
   }
   def wlDisplayGetFd(display: WlDisplay): Int =
     wl.wl_display_get_fd(display)

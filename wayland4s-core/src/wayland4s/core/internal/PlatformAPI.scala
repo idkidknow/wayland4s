@@ -31,6 +31,9 @@ private[internal] trait PlatformAPI {
   /** `struct wl_display *` */
   type WlDisplay <: WlProxy
 
+  /** `struct wl_event_queue *` */
+  type WlEventQueue <: AnyRef
+
   /** Populate only this interface and return interface dependencies. */
   def populateWlInterface(interface: ProtocolInterface)(using
       Allocator
@@ -108,9 +111,21 @@ private[internal] trait PlatformAPI {
 
   def isWouldBlock(errno: Int): Boolean
 
-  def wlDisplayDispatchPending(display: WlDisplay): Either[Int, Int]
+  def wlDisplayCreateQueue(display: WlDisplay): WlEventQueue
+  def wlEventQueueDestroy(queue: WlEventQueue): Unit
 
-  def wlDisplayPrepareRead(display: WlDisplay): Boolean
+  def wlProxyCreateWrapper(proxy: WlProxy): WlProxy
+  def wlProxySetQueue(proxy: WlProxy, queue: WlEventQueue): Unit
+  def wlProxyWrapperDestroy(wrapper: WlProxy): Unit
+
+  def wlDisplayDispatchQueuePending(
+      display: WlDisplay,
+      queue: WlEventQueue,
+  ): Either[Int, Int]
+  def wlDisplayPrepareReadQueue(
+      display: WlDisplay,
+      queue: WlEventQueue,
+  ): Boolean
   def wlDisplayGetFd(display: WlDisplay): Int
   def wlDisplayCancelRead(display: WlDisplay): Unit
   def wlDisplayReadEvents(display: WlDisplay): Either[Int, Int]

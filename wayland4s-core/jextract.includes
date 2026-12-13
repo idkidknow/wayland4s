@@ -6,7 +6,6 @@
 
 --include-function wl_display_connect
 --include-function wl_display_disconnect
---include-function wl_display_dispatch_pending
 --include-function wl_display_flush
 
 --include-function wl_proxy_get_id
@@ -20,7 +19,14 @@
 --include-constant EAGAIN
 --include-constant EWOULDBLOCK
 
---include-function wl_display_prepare_read
+--include-function wl_display_create_queue
+--include-function wl_event_queue_destroy
+--include-function wl_proxy_create_wrapper
+--include-function wl_proxy_wrapper_destroy
+--include-function wl_proxy_set_queue
+--include-function wl_display_dispatch_queue_pending
+--include-function wl_display_prepare_read_queue
+
 --include-function wl_display_get_fd
 --include-function wl_display_read_events
 --include-function wl_display_cancel_read

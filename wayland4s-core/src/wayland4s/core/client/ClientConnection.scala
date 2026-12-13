@@ -9,6 +9,8 @@ import scala.util.control.NonFatal
 
 final class ClientConnection private (
     displayPtr: internal.WlDisplay,
+    nativeQueue: internal.WlEventQueue,
+    displayWrapper: internal.WlProxy,
     dispatcher: internal.Dispatcher,
 ) extends AutoCloseable {
   import ClientConnection.TryFlushResult
@@ -54,16 +56,25 @@ final class ClientConnection private (
   /** Guarded by `stateLock` */
   private var preparedReads = 0
 
-  private final case class ProxyEntry(handle: Proxy[?], ptr: internal.WlProxy)
+  /** `ptr` identifies the object. Send requests through `receiver` so children
+   *  inherit our private native queue.
+   */
+  private final case class ProxyEntry(
+      handle: Proxy[?],
+      ptr: internal.WlProxy,
+      receiver: internal.WlProxy,
+  )
 
   /** A handle is live as long as it has an entry in this connection's table. */
   private val knownProxies: mutable.LongMap[ProxyEntry] =
-    mutable.LongMap(display.token -> ProxyEntry(display, displayPtr))
+    mutable.LongMap(
+      display.token -> ProxyEntry(display, displayPtr, displayWrapper)
+    )
   private var lastToken: Long = display.token
 
   private var dispatchFailure: Option[Throwable] = None
 
-  // the only callback invoked by libwayland
+  // All Scala queues receive events from this one private libwayland queue.
   dispatcher.onEvent { (sender, opcode, message, args) =>
     try {
       stateLock.synchronized {
@@ -132,8 +143,7 @@ final class ClientConnection private (
   ): internal.WlProxy | Null = {
     val msg = target.handle.interface.requests(opcode)
     if (msg.destructor) checkDestroy(target)
-    val ptr = target.ptr
-    val targetVersion = internal.wlProxyGetVersion(ptr)
+    val targetVersion = internal.wlProxyGetVersion(target.ptr)
     require(
       targetVersion == 0 || targetVersion >= msg.since,
       s"${target.handle.interface.name}.${msg.name} requires version ${msg.since}",
@@ -142,7 +152,7 @@ final class ClientConnection private (
     internal.withMemory { mem =>
       val array = writeWlArgumentArray(mem, args)
       val result = internal.wlProxyMarshalArrayFlags(
-        ptr,
+        target.receiver,
         opcode,
         descriptor,
         version.getOrElse(targetVersion),
@@ -176,7 +186,7 @@ final class ClientConnection private (
         s"could not install dispatcher for ${interface.name}"
       )
     }
-    knownProxies.update(p.token, ProxyEntry(p, ptr))
+    knownProxies.update(p.token, ProxyEntry(p, ptr, ptr))
     p
   }
 
@@ -296,14 +306,18 @@ final class ClientConnection private (
       }
     }
 
-  /** Route pending events from the display to the senders' Scala queues. */
+  /** Route events from our private native queue to the senders' Scala queues.
+   */
   def collectPending(): Unit = withWakeups {
     stateLock.synchronized(checkQueue(defaultQueue))
-    internal.wlDisplayDispatchPending(displayPtr).left.foreach { errno =>
-      throw failDispatch(
-        new IOException(s"Wayland dispatch failed (errno=$errno)")
-      )
-    }
+    internal
+      .wlDisplayDispatchQueuePending(displayPtr, nativeQueue)
+      .left
+      .foreach { errno =>
+        throw failDispatch(
+          new IOException(s"Wayland dispatch failed (errno=$errno)")
+        )
+      }
     stateLock.synchronized(dispatchFailure.foreach(throw _))
   }
 
@@ -325,7 +339,8 @@ final class ClientConnection private (
         else {
           val reservation =
             new PreparedRead(internal.wlDisplayGetFd(displayPtr), this)
-          val prepared = try internal.wlDisplayPrepareRead(displayPtr)
+          val prepared = try
+            internal.wlDisplayPrepareReadQueue(displayPtr, nativeQueue)
           catch { case e: IOException => throw failDispatch(e) }
           Option.when(prepared) {
             preparedReads += 1
@@ -394,6 +409,8 @@ final class ClientConnection private (
         } finally {
           knownProxies.clear()
           queues.clear()
+          internal.wlProxyWrapperDestroy(displayWrapper)
+          internal.wlEventQueueDestroy(nativeQueue)
           internal.wlDisplayDisconnect(displayPtr)
           dispatcher.close()
         }
@@ -421,13 +438,30 @@ object ClientConnection {
         ),
       identity,
     )
-    try {
-      val dispatcher = internal.Dispatcher.open()
-      try new ClientConnection(ptr, dispatcher)
-      catch { case NonFatal(t) => dispatcher.close(); throw t }
-    } catch {
-      case NonFatal(t) => internal.wlDisplayDisconnect(ptr); throw t
+    onFailure(internal.wlDisplayDisconnect(ptr)) {
+      val queue = internal.wlDisplayCreateQueue(ptr)
+      onFailure(internal.wlEventQueueDestroy(queue)) {
+        val wrapper = internal.wlProxyCreateWrapper(ptr)
+        onFailure(internal.wlProxyWrapperDestroy(wrapper)) {
+          internal.wlProxySetQueue(wrapper, queue)
+          val dispatcher = internal.Dispatcher.open()
+          onFailure(dispatcher.close()) {
+            new ClientConnection(ptr, queue, wrapper, dispatcher)
+          }
+        }
+      }
     }
+  }
+
+  private inline def onFailure(inline release: Unit)(
+      inline open: ClientConnection
+  ): ClientConnection = {
+    var opened = false
+    try {
+      val connection = open
+      opened = true
+      connection
+    } finally if (!opened) release
   }
 
   enum TryFlushResult {
