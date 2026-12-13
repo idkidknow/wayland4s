@@ -23,9 +23,8 @@ abstract class Interface[A](val descriptor: Inner.ClientInterface[A]) {
   /** Match by identity, even if the sender has since been destroyed. */
   final def events[F[_]](sender: Proxy[F, A]): Events[F, Event[F]] =
     new Events(in =>
-      Option.when(in.inner.sender eq sender.toInner) {
-        val typed = in.inner.asInstanceOf[Inner.Incoming { type I = A }]
-        view[F](typed.event)(using in.effect)
-      }
+      in.inner
+        .eventFrom(sender.toInner)
+        .map(event => view[F](event)(using in.effect))
     )
 }

@@ -7,6 +7,11 @@ sealed trait Incoming {
 
   /** Discard this delivery and close all of its file descriptors. */
   final def discard(): Unit = event.discard()
+
+  /** Select the event family of this exact proxy. */
+  final def eventFrom[J](proxy: Proxy[J]): Option[EventOf[J]] =
+    // Proxy is invariant, so identical sender handles have the same interface.
+    Option.when(sender eq proxy)(event.asInstanceOf[EventOf[J]])
 }
 
 object Incoming {
