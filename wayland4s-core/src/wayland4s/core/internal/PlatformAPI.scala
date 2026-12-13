@@ -85,6 +85,7 @@ private[internal] trait PlatformAPI {
   def allocateDispatcherMarker(): (Address, () => Unit)
 
   def fromAddress(address: Long): Address | Null
+  def displayAt(address: Long): WlDisplay
   def addressOf(p: Address | Null): Long
 
   def messageSignature(message: WlMessage): String

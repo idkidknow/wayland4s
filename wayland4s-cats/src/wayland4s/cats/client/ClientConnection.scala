@@ -58,6 +58,22 @@ object ClientConnection {
       )
       .map(fromInner[F])
 
+  /** Each acquisition creates a private queue on the host's display.
+   *
+   *  The host must keep the supplied `wl_display *` from the same libwayland
+   *  valid throughout the resource scope. Send any required protocol
+   *  destructors before leaving the scope. Only the host disconnects the
+   *  display.
+   */
+  def unsafeBorrowDisplay[F[_]: Async](
+      address: Long
+  ): Resource[F, ClientConnection[F]] =
+    Resource
+      .fromAutoCloseable(
+        Async[F].delay(Inner.ClientConnection.unsafeBorrowDisplay(address))
+      )
+      .map(fromInner[F])
+
   /** Borrow the connection for the lifetime of its core owner. */
   def fromInner[F[_]: Async](
       connection: Inner.ClientConnection

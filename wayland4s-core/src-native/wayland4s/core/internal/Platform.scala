@@ -157,6 +157,7 @@ private[internal] object Platform extends PlatformAPI {
 
   def fromAddress(address: Long): Address | Null =
     address.toPtr[Byte]
+  def displayAt(address: Long): WlDisplay = address.toPtr[wl_display]
   def addressOf(p: Address | Null): Long = if (p == null) 0L else p.toLong
 
   def messageSignature(message: WlMessage): String =

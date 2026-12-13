@@ -148,6 +148,7 @@ private[internal] object Platform extends PlatformAPI {
 
   def fromAddress(address: Long): Address | Null =
     if (address == 0) null else MemorySegment.ofAddress(address)
+  def displayAt(address: Long): WlDisplay = MemorySegment.ofAddress(address)
   def addressOf(p: Address | Null): Long = if (p == null) 0L else p.address()
 
   def messageSignature(message: WlMessage): String =

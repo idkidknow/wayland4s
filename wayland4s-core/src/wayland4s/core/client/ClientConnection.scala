@@ -12,6 +12,7 @@ final class ClientConnection private (
     nativeQueue: internal.WlEventQueue,
     displayWrapper: internal.WlProxy,
     dispatcher: internal.Dispatcher,
+    ownsDisplay: Boolean,
 ) extends AutoCloseable {
   import ClientConnection.TryFlushResult
 
@@ -224,7 +225,10 @@ final class ClientConnection private (
   }
 
   private def checkDestroy(entry: ProxyEntry): Unit = {
-    require(entry.handle ne display, "the connection owns wl_display")
+    require(
+      entry.handle ne display,
+      "cannot destroy wl_display through a proxy",
+    )
   }
   private[client] def destroyLocal(p: Proxy[?]): Unit = stateLock.synchronized {
     val entry = resolve(p)
@@ -399,6 +403,9 @@ final class ClientConnection private (
     }
   }
 
+  /** Release remaining proxies locally and disconnect only an owned display.
+   *  Send any required protocol destructors before closing this connection.
+   */
   override def close(): Unit = withWakeups {
     stateLock.synchronized {
       require(
@@ -418,7 +425,7 @@ final class ClientConnection private (
           queues.clear()
           internal.wlProxyWrapperDestroy(displayWrapper)
           internal.wlEventQueueDestroy(nativeQueue)
-          internal.wlDisplayDisconnect(displayPtr)
+          if (ownsDisplay) internal.wlDisplayDisconnect(displayPtr)
           dispatcher.close()
         }
       }
@@ -446,15 +453,32 @@ object ClientConnection {
       identity,
     )
     onFailure(internal.wlDisplayDisconnect(ptr)) {
-      val queue = internal.wlDisplayCreateQueue(ptr)
-      onFailure(internal.wlEventQueueDestroy(queue)) {
-        val wrapper = internal.wlProxyCreateWrapper(ptr)
-        onFailure(internal.wlProxyWrapperDestroy(wrapper)) {
-          internal.wlProxySetQueue(wrapper, queue)
-          val dispatcher = internal.Dispatcher.open()
-          onFailure(dispatcher.close()) {
-            new ClientConnection(ptr, queue, wrapper, dispatcher)
-          }
+      open(ptr, ownsDisplay = true)
+    }
+  }
+
+  /** Create a binding with its own event queue and proxy table.
+   *
+   *  The host must supply a valid `wl_display *` from the same libwayland and
+   *  keep it alive until this connection closes. Only the host disconnects it.
+   */
+  def unsafeBorrowDisplay(address: Long): ClientConnection = {
+    require(address != 0L, "null wl_display")
+    open(internal.displayAt(address), ownsDisplay = false)
+  }
+
+  private def open(
+      ptr: internal.WlDisplay,
+      ownsDisplay: Boolean,
+  ): ClientConnection = {
+    val queue = internal.wlDisplayCreateQueue(ptr)
+    onFailure(internal.wlEventQueueDestroy(queue)) {
+      val wrapper = internal.wlProxyCreateWrapper(ptr)
+      onFailure(internal.wlProxyWrapperDestroy(wrapper)) {
+        internal.wlProxySetQueue(wrapper, queue)
+        val dispatcher = internal.Dispatcher.open()
+        onFailure(dispatcher.close()) {
+          new ClientConnection(ptr, queue, wrapper, dispatcher, ownsDisplay)
         }
       }
     }
