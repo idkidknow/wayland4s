@@ -3,6 +3,8 @@ package wayland4s.cats.client
 import cats.effect.Async
 import wayland4s.core.client as Inner
 
+export Inner.ObjectRef
+
 /** One delivery. Use an Events extractor to recover the typed sender and event.
  */
 final class Incoming[F[_]] private[client] (

@@ -38,7 +38,7 @@ private[scanner] object ArgumentType {
   def catsEventField(arg: Argument[EventArgType]): Term.Param = {
     val tpe = arg.kind match {
       case Constructor.Static(ref) => catsProxy(Some(ref))
-      case ValueType.Object(ref, _) => t"Option[${catsProxy(ref)}]"
+      case ValueType.Object(ref, _) => t"$ObjectRef[${catsProxy(ref)}]"
       case ValueType.Fd => t"${CatsFd.tpe}[F]"
       case kind: ValueType => scalaType(kind, event = true)
     }
@@ -69,7 +69,8 @@ private[scanner] object ArgumentType {
         optional(t"IArray[Byte]", nullable)
       case ValueType.Object(ref, nullable) =>
         val target = ref.fold[Type](t"?")(_.tpe)
-        optional(t"$Proxy[$target]", event || nullable)
+        val proxy = t"$Proxy[$target]"
+        if (event) t"$ObjectRef[$proxy]" else optional(proxy, nullable)
     }
   }
 }

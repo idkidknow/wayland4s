@@ -6,6 +6,7 @@ import cats.effect.IOApp
 import cats.effect.Resource
 import cats.syntax.all.*
 import wayland4s.cats.client.ClientConnection
+import wayland4s.cats.client.ObjectRef
 import wayland4s.cats.client.Proxy
 import wayland4s.cats.client.protocol.*
 import wayland4s.protocols.cats.client.ext.data_control.v1.*
@@ -52,12 +53,15 @@ object ListClipboardTypes extends IOApp {
 
     session
       .use { (c, device, pending) =>
-        def finish(offer: Option[OfferProxy]): IO[Vector[String]] =
-          offer.fold(IO.pure(Vector.empty[String])) { p =>
-            pending.modify(all => (all - p, all.get(p))).flatMap {
-              case Some(types) => p.destroy.as(types)
-              case None => IO.pure(Vector.empty)
-            }
+        def finish(offer: ObjectRef[OfferProxy]): IO[Vector[String]] =
+          offer match {
+            case ObjectRef.Known(p) =>
+              pending.modify(all => (all - p, all.get(p))).flatMap {
+                case Some(types) => p.destroy.as(types)
+                case None => IO.pure(Vector.empty)
+              }
+            case ObjectRef.Foreign(_) | ObjectRef.Missing =>
+              IO.pure(Vector.empty)
           }
 
         for {

@@ -11,8 +11,11 @@ final class EventArgsReader private[client] (args: Array[EventArg]) {
   def array(index: Int): Option[IArray[Byte]] =
     args(index).asInstanceOf[EventArg.Arr].value
 
-  def obj[I](index: Int): Option[Proxy[I]] =
-    args(index).asInstanceOf[EventArg.Obj].value.asInstanceOf[Option[Proxy[I]]]
+  def obj[I](index: Int): ObjectRef[Proxy[I]] =
+    args(index)
+      .asInstanceOf[EventArg.Obj]
+      .value
+      .asInstanceOf[ObjectRef[Proxy[I]]]
 
   def newId[I](index: Int): Proxy[I] =
     args(index).asInstanceOf[EventArg.NewId].value.asInstanceOf[Proxy[I]]
@@ -24,7 +27,7 @@ private[client] enum EventArg {
   case Bits(value: Int)
   case Str(value: Option[String])
   case Arr(value: Option[IArray[Byte]])
-  case Obj(value: Option[Proxy[?]])
+  case Obj(value: ObjectRef[Proxy[?]])
   case NewId(value: Proxy[?])
   case Descriptor(value: Fd)
 }

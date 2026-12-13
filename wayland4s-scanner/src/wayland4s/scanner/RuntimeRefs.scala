@@ -22,6 +22,7 @@ private[scanner] object RuntimeRefs {
   val Emits = ref(Client, "Emits").tpe
   val EventArgsReader = ref(Client, "EventArgsReader").tpe
   val Fd = ref(Client, "Fd").tpe
+  val ObjectRef = ref(Client, "ObjectRef").tpe
   val Proxy = ref(Client, "Proxy").tpe
   val RequestArg = ref(Client, "RequestArg").term
 

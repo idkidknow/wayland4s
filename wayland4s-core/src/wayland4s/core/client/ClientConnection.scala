@@ -191,19 +191,26 @@ final class ClientConnection private (
   }
 
   /** The caller must hold stateLock. */
-  private[client] def recover(ptr: internal.WlProxy): Option[Proxy[?]] = {
+  private[client] def recover(
+      value: internal.WlProxy | Null
+  ): ObjectRef[Proxy[?]] = {
+    if (value == null) return ObjectRef.Missing
+    val ptr = value.nn
     // The bootstrap display uses libwayland's own listener and user_data.
     if (internal.addressOf(ptr) == internal.addressOf(displayPtr))
-      return Some(display)
-    // The closure pins this C pointer during dispatch. Its marker and token
-    // are installed once and stay immutable even while the object retires.
-    require(
-      internal.addressOf(internal.wlProxyGetListener(ptr)) == internal
-        .addressOf(dispatcher.marker),
-      "foreign Wayland proxy",
-    )
-    val token = internal.addressOf(internal.wlProxyGetUserData(ptr))
-    knownProxies.get(token).map(_.handle)
+      return ObjectRef.Known(display)
+    // The closure pins the proxy only during dispatch. Copy a foreign ID
+    // here and interpret user_data as a token only for our own dispatcher.
+    if (
+      internal.addressOf(internal.wlProxyGetListener(ptr)) !=
+        internal.addressOf(dispatcher.marker)
+    ) return ObjectRef.Foreign(internal.wlProxyGetId(ptr))
+    val data = internal.wlProxyGetUserData(ptr)
+    if (data == null) return ObjectRef.Missing
+    knownProxies.get(internal.addressOf(data)) match {
+      case Some(entry) => ObjectRef.Known(entry.handle)
+      case None => ObjectRef.Missing
+    }
   }
 
   private[client] def isAlive(p: Proxy[?]): Boolean =
