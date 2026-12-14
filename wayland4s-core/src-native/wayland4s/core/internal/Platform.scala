@@ -32,10 +32,8 @@ private[internal] object Platform extends PlatformAPI {
   opaque type WlDisplay <: WlProxy = Ptr[wl_display]
   opaque type WlEventQueue <: AnyRef = Ptr[wl_event_queue]
 
-  def wlDisplayConnect(name: CString | Null): Either[Int, WlDisplay] = {
-    val display = BlockingDisplay.wl_display_connect(name)
-    if (display == null) Left(errno) else Right(display)
-  }
+  def wlDisplayConnect(name: CString | Null): Option[WlDisplay] =
+    Option(BlockingDisplay.wl_display_connect(name))
 
   def wlDisplayDisconnect(display: WlDisplay): Unit =
     wl.wl_display_disconnect(display)
@@ -195,22 +193,14 @@ private[internal] object Platform extends PlatformAPI {
   def isWouldBlock(errno: Int): Boolean =
     errno == EAGAIN || errno == EWOULDBLOCK
 
-  def wlDisplayCreateQueue(display: WlDisplay): WlEventQueue = {
-    val ptr = wl.wl_display_create_queue(display)
-    if (ptr == null)
-      throw new OutOfMemoryError("could not create Wayland queue")
-    ptr
-  }
+  def wlDisplayCreateQueue(display: WlDisplay): Option[WlEventQueue] =
+    Option(wl.wl_display_create_queue(display))
 
   def wlEventQueueDestroy(queue: WlEventQueue): Unit =
     wl.wl_event_queue_destroy(queue)
 
-  def wlProxyCreateWrapper(proxy: WlProxy): WlProxy = {
-    val wrapper = wl.wl_proxy_create_wrapper(cast(proxy))
-    if (wrapper == null)
-      throw new OutOfMemoryError("could not create proxy wrapper")
-    wrapper
-  }
+  def wlProxyCreateWrapper(proxy: WlProxy): Option[WlProxy] =
+    Option(wl.wl_proxy_create_wrapper(cast(proxy)))
 
   def wlProxySetQueue(proxy: WlProxy, queue: WlEventQueue): Unit =
     wl.wl_proxy_set_queue(cast(proxy), queue)

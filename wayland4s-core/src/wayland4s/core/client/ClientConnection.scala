@@ -449,12 +449,8 @@ object ClientConnection {
         internal
           .withMemory(mem => internal.wlDisplayConnect(mem.utf8(value)))
     }
-    val ptr = connected.fold(
-      errno =>
-        throw new IOException(
-          s"wl_display_connect failed (errno=$errno)"
-        ),
-      identity,
+    val ptr = connected.getOrElse(
+      throw new IOException("wl_display_connect failed")
     )
     onFailure(internal.wlDisplayDisconnect(ptr)) {
       open(ptr, ownsDisplay = true)
@@ -475,9 +471,17 @@ object ClientConnection {
       ptr: internal.WlDisplay,
       ownsDisplay: Boolean,
   ): ClientConnection = {
-    val queue = internal.wlDisplayCreateQueue(ptr)
+    val queue = internal
+      .wlDisplayCreateQueue(ptr)
+      .getOrElse(
+        throw new IOException("wl_display_create_queue failed")
+      )
     onFailure(internal.wlEventQueueDestroy(queue)) {
-      val wrapper = internal.wlProxyCreateWrapper(ptr)
+      val wrapper = internal
+        .wlProxyCreateWrapper(ptr)
+        .getOrElse(
+          throw new IOException("wl_proxy_create_wrapper failed")
+        )
       onFailure(internal.wlProxyWrapperDestroy(wrapper)) {
         internal.wlProxySetQueue(wrapper, queue)
         val dispatcher = internal.Dispatcher.open()

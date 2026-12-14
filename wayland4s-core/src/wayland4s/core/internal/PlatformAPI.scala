@@ -90,8 +90,7 @@ private[internal] trait PlatformAPI {
 
   def messageSignature(message: WlMessage): String
 
-  /** Return the connected display, or the errno from the failed call. */
-  def wlDisplayConnect(name: CString | Null): Either[Int, WlDisplay]
+  def wlDisplayConnect(name: CString | Null): Option[WlDisplay]
   def wlDisplayDisconnect(display: WlDisplay): Unit
   def wlDisplayFlush(display: WlDisplay): Either[Int, Int]
 
@@ -112,10 +111,10 @@ private[internal] trait PlatformAPI {
 
   def isWouldBlock(errno: Int): Boolean
 
-  def wlDisplayCreateQueue(display: WlDisplay): WlEventQueue
+  def wlDisplayCreateQueue(display: WlDisplay): Option[WlEventQueue]
   def wlEventQueueDestroy(queue: WlEventQueue): Unit
 
-  def wlProxyCreateWrapper(proxy: WlProxy): WlProxy
+  def wlProxyCreateWrapper(proxy: WlProxy): Option[WlProxy]
   def wlProxySetQueue(proxy: WlProxy, queue: WlEventQueue): Unit
   def wlProxyWrapperDestroy(wrapper: WlProxy): Unit
 
