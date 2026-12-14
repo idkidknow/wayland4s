@@ -6,7 +6,6 @@
 package build
 
 import mill.*
-import mill.api.BuildCtx
 import mill.scalalib.UnidocModule
 
 def projectLicense = Task.Source("LICENSE")
@@ -38,30 +37,5 @@ object docs extends UnidocModule {
     val site = unidocSite().path
     os.proc("jwebserver", "-p", port.toString, "-d", site, "-o", "none")
       .call(stdout = os.Inherit, env = Task.env, propagateEnv = false)
-  }
-}
-
-val exampleNames = BuildCtx.watchValue {
-  os.list(moduleDir / "examples").filter(os.isDir(_)).map(_.last).sorted
-}
-
-object examples extends Cross[ExampleModule](exampleNames)
-
-trait ExampleModule extends Cross.Module[String] {
-  override def moduleDir = super.moduleDir / crossValue
-
-  private def usesProtocols =
-    crossValue == "list-clipboard-types" || crossValue == "simple-window"
-
-  object jvm extends WaylandPlatformModule {
-    def moduleDeps =
-      if (usesProtocols) Seq(build.`wayland4s-protocols-cats`.jvm)
-      else Seq(build.`wayland4s-cats`.jvm)
-    def forkArgs = super.forkArgs() :+ "--enable-native-access=ALL-UNNAMED"
-  }
-  object native extends WaylandNativeModule {
-    def moduleDeps =
-      if (usesProtocols) Seq(build.`wayland4s-protocols-cats`.native)
-      else Seq(build.`wayland4s-cats`.native)
   }
 }

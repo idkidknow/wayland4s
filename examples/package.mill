@@ -1,0 +1,36 @@
+package build.examples
+
+import build.WaylandNativeModule
+import build.WaylandPlatformModule
+import build.`wayland4s-cats` as cats
+import build.`wayland4s-protocols-cats` as protocolsCats
+import mill.*
+
+trait ExampleJvmModule extends WaylandPlatformModule {
+  def forkArgs = super.forkArgs() :+ "--enable-native-access=ALL-UNNAMED"
+}
+
+trait CatsExample extends Module {
+  object jvm extends ExampleJvmModule {
+    def moduleDeps = Seq(cats.jvm)
+  }
+  object native extends WaylandNativeModule {
+    def moduleDeps = Seq(cats.native)
+  }
+}
+
+trait ProtocolsExample extends Module {
+  object jvm extends ExampleJvmModule {
+    def moduleDeps = Seq(protocolsCats.jvm)
+  }
+  object native extends WaylandNativeModule {
+    def moduleDeps = Seq(protocolsCats.native)
+  }
+}
+
+object `dump-keymap` extends CatsExample
+object `list-clipboard-types` extends ProtocolsExample
+object `list-globals` extends CatsExample
+object `output-monitor` extends CatsExample
+object `shm-formats` extends CatsExample
+object `simple-window` extends ProtocolsExample
