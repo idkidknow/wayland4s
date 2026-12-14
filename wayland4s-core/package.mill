@@ -2,6 +2,7 @@ package build.`wayland4s-core`
 
 import build.JextractModule
 import build.WaylandNativeModule
+import build.WaylandPublishModule
 import build.protocols.ProtocolLibrary
 import build.protocols.wayland
 import mill.*
@@ -21,7 +22,8 @@ def waylandIncludeDir = Task {
   PathRef(os.Path(waylandIncludeDirStr())).withRevalidateOnce
 }
 
-trait CoreModule extends ProtocolLibrary {
+trait CoreModule extends ProtocolLibrary with WaylandPublishModule {
+  def pomDescription = "Scala client bindings for Wayland"
   def protocolSources = wayland.coreSources
 }
 

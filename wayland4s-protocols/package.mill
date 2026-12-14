@@ -1,10 +1,12 @@
 package build.`wayland4s-protocols`
 
 import build.WaylandNativeModule
+import build.WaylandPublishModule
 import build.protocols.ProtocolLibrary
 import build.protocols.official
 
-trait BindingsModule extends ProtocolLibrary {
+trait BindingsModule extends ProtocolLibrary with WaylandPublishModule {
+  def pomDescription = "Scala client bindings for wayland-protocols"
   def protocolSources = official.coreSources
 }
 

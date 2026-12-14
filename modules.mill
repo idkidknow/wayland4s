@@ -2,11 +2,52 @@ package build
 
 import com.goyeau.mill.scalafix.ScalafixModule
 import mill.*
+import mill.javalib.PublishModule
+import mill.javalib.publish.Developer
+import mill.javalib.publish.License
+import mill.javalib.publish.PomSettings
+import mill.javalib.publish.VersionControl
 import mill.scalalib.PlatformScalaModule
 import mill.scalanativelib.ScalaNativeModule
 import mill.scalanativelib.api.ReleaseMode
 
+val wayland4sVersion = "0.1.0-M1"
 val projectScalaVersion = "3.9.0"
+
+trait WaylandPublishModule extends PublishModule {
+  def pomDescription: String
+  def publishVersion = wayland4sVersion
+
+  def pomSettings = Task {
+    val repo = "idkidknow/wayland4s"
+    val url = s"https://github.com/$repo"
+    val version = publishVersion()
+    PomSettings(
+      organization = "com.idkidknow",
+      description = pomDescription,
+      url = url,
+      licenses = Seq(License.MIT),
+      versionControl = VersionControl(
+        browsableRepository = Some(url),
+        connection = Some(s"scm:git:$url.git"),
+        developerConnection = Some(s"scm:git:$url.git"),
+        tag = Option.unless(version.endsWith("-SNAPSHOT"))(s"v$version"),
+      ),
+      developers = Seq(
+        Developer(
+          id = "idkana",
+          name = "idkana",
+          url = "https://github.com/idkidknow",
+          email = "ifidkidknow@gmail.com",
+        )
+      ),
+    )
+  }
+
+  override def resources = Task {
+    super.resources() :+ build.licenseResources()
+  }
+}
 
 trait WaylandPlatformModule extends PlatformScalaModule with ScalafixModule {
   def scalaVersion = projectScalaVersion

@@ -5,18 +5,31 @@
 
 package build
 
-import build.protocols.ProtocolLibrary
 import mill.*
 import mill.api.BuildCtx
 import mill.scalalib.UnidocModule
 
+def projectLicense = Task.Source("LICENSE")
+
+def licenseResources = Task {
+  os.copy(
+    projectLicense().path,
+    Task.dest / "META-INF" / "LICENSE",
+    createFolders = true,
+  )
+  PathRef(Task.dest)
+}
+
 object docs extends UnidocModule {
   def scalaVersion = "3.10.1"
   def unidocDocumentTitle = "wayland4s"
+  override def unidocVersion = Some(wayland4sVersion)
 
   def moduleDeps =
     build.moduleDirectChildren.flatMap(_.moduleDirectChildren).collect {
-      case lib: ProtocolLibrary if lib.platformCrossSuffix == "jvm" => lib
+      case lib: (WaylandPlatformModule & WaylandPublishModule)
+          if lib.platformCrossSuffix == "jvm" =>
+        lib
     }
 
   override def unidocOptions = Seq("-dynamic-side-menu")

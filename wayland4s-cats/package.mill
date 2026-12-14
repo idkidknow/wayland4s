@@ -2,12 +2,14 @@ package build.`wayland4s-cats`
 
 import build.JextractModule
 import build.WaylandNativeModule
+import build.WaylandPublishModule
 import build.`wayland4s-core` as core
 import build.protocols.ProtocolLibrary
 import build.protocols.wayland
 import mill.scalalib.*
 
-trait CatsModule extends ProtocolLibrary {
+trait CatsModule extends ProtocolLibrary with WaylandPublishModule {
+  def pomDescription = "Cats Effect integration for Wayland clients"
   def mvnDeps = Seq(mvn"org.typelevel::cats-effect::3.7.1")
   def protocolSources = wayland.catsSources
 }
