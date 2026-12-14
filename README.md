@@ -1,3 +1,51 @@
 # wayland4s
 
-Scala client bindings for Wayland on the JVM and Scala Native.
+[Wayland](https://wayland.freedesktop.org/) client bindings for Scala 3 (JVM and Scala Native), with optional [Cats Effect](https://typelevel.org/cats-effect/) support.
+
+## Requirements
+
+- Scala >= 3.9.0
+- Linux with libwayland >= 1.20 (`libwayland-client.so`)
+- JDK >= 25 (run with `--enable-native-access=ALL-UNNAMED`) or Scala Native 0.5.13
+
+## Dependencies
+
+Use `wayland4s-core` for the synchronous API or `wayland4s-cats` for Cats Effect.
+Both include bindings for the core Wayland protocol.
+
+| Optional bindings | Synchronous API | Cats Effect |
+| --- | --- | --- |
+| wayland-protocols | `wayland4s-protocols` | `wayland4s-protocols-cats` |
+| wlr-protocols | `wayland4s-protocols-wlr` | `wayland4s-protocols-wlr-cats` |
+
+For example, [simple-window](example/simple-window/src/SimpleWindow.scala) uses Cats Effect and `xdg-shell` from wayland-protocols.
+
+### sbt
+
+```scala
+libraryDependencies += "com.idkidknow" %% "wayland4s-cats" % "0.1.0-M1"
+
+// optional wayland-protocols bindings
+libraryDependencies += "com.idkidknow" %% "wayland4s-protocols-cats" % "0.1.0-M1"
+```
+
+For Scala Native with sbt 1.x, change `%%` to `%%%`.
+
+### Scala CLI
+
+```scala
+//> using dep com.idkidknow::wayland4s-cats::0.1.0-M1
+
+// optional wayland-protocols bindings
+//> using dep com.idkidknow::wayland4s-protocols-cats::0.1.0-M1
+```
+
+### Mill
+
+```scala
+def mvnDeps = Seq(
+  mvn"com.idkidknow::wayland4s-cats::0.1.0-M1",
+  // optional wayland-protocols bindings
+  mvn"com.idkidknow::wayland4s-protocols-cats::0.1.0-M1",
+)
+```
