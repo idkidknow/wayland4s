@@ -123,7 +123,7 @@ private[internal] object Platform extends PlatformAPI {
       args(index).s = value
     def setObject(index: Int, value: WlProxy | Null): Unit =
       args(index).o = cast(value)
-    def setArray(index: Int, value: WlArray | Null): Unit =
+    def setArray(index: Int, value: WlArray): Unit =
       args(index).a = value
     def setFd(index: Int, value: Int): Unit = args(index).h = value
 
@@ -131,14 +131,13 @@ private[internal] object Platform extends PlatformAPI {
     def argumentFd(i: Int): Int = args(i).h
     def argumentString(i: Int): String | Null =
       fromCString(args(i).s, UTF_8)
-    def argumentArray(i: Int): Array[Byte] | Null = {
+    def argumentArray(i: Int): Array[Byte] = {
       val a = args(i).a
-      if (a == null) null
-      else {
-        val bytes = new Array[Byte](Math.toIntExact((!a).size.toLong))
-        if (bytes.nonEmpty) memcpy(bytes.at(0), (!a).data, bytes.length.toUSize)
-        bytes
-      }
+      if (a == null)
+        throw new IllegalStateException(s"null wl_array at argument $i")
+      val bytes = new Array[Byte](Math.toIntExact((!a).size.toLong))
+      if (bytes.nonEmpty) memcpy(bytes.at(0), (!a).data, bytes.length.toUSize)
+      bytes
     }
     def argumentObject(i: Int): WlProxy | Null = args(i).o
   }

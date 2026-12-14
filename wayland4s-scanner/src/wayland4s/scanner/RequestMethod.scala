@@ -75,8 +75,7 @@ private[scanner] object RequestMethod {
       case ValueType.Fd => List(q"$RequestArg.Fd($n)")
       case ValueType.String(nullable) =>
         List(q"$RequestArg.Str(${optional(nullable)})")
-      case ValueType.Array(nullable) =>
-        List(q"$RequestArg.Arr(${optional(nullable)})")
+      case ValueType.Array => List(q"$RequestArg.Arr($n)")
       case ValueType.Object(_, nullable) =>
         List(q"$RequestArg.Obj(${optional(nullable)})")
       case Constructor.Dynamic =>

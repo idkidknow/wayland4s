@@ -122,7 +122,7 @@ final class ClientConnection private (
         case RequestArg.Obj(p) =>
           array.setObject(i, p.map(resolve(_).ptr).orNull)
         case RequestArg.Arr(value) =>
-          array.setArray(i, value.map(memory.allocateWlArray).orNull)
+          array.setArray(i, memory.allocateWlArray(value))
         case RequestArg.Str(s) =>
           require(
             !s.exists(_.contains('\u0000')),

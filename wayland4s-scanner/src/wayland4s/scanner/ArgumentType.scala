@@ -65,8 +65,7 @@ private[scanner] object ArgumentType {
       case ValueType.Fixed => Fixed.tpe
       case ValueType.Fd => if (event) Fd else t"Int"
       case ValueType.String(nullable) => optional(t"String", nullable)
-      case ValueType.Array(nullable) =>
-        optional(t"IArray[Byte]", nullable)
+      case ValueType.Array => t"IArray[Byte]"
       case ValueType.Object(ref, nullable) =>
         val target = ref.fold[Type](t"?")(_.tpe)
         val proxy = t"$Proxy[$target]"

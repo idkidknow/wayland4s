@@ -15,7 +15,7 @@ private[scanner] enum ValueType {
   case Fixed
   case String(nullable: Boolean)
   case Object(interface: Option[QualifiedName], nullable: Boolean)
-  case Array(nullable: Boolean)
+  case Array
   case Fd
 }
 

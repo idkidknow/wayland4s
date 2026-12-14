@@ -43,7 +43,7 @@ private[internal] trait PlatformAPI {
     def setInt(index: Int, value: Int): Unit
     def setString(index: Int, value: CString | Null): Unit
     def setObject(index: Int, value: WlProxy | Null): Unit
-    def setArray(index: Int, value: WlArray | Null): Unit
+    def setArray(index: Int, value: WlArray): Unit
     def setFd(index: Int, value: Int): Unit
 
     /** Read a scalar by value. */
@@ -53,7 +53,7 @@ private[internal] trait PlatformAPI {
     def argumentString(index: Int): String | Null
 
     /** Copy a borrowed wl_array into a byte array. */
-    def argumentArray(index: Int): Array[Byte] | Null
+    def argumentArray(index: Int): Array[Byte]
 
     /** Take the received descriptor. */
     def argumentFd(index: Int): Int

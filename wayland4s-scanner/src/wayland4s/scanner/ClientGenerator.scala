@@ -28,8 +28,7 @@ private[scanner] object ClientGenerator {
       case ValueType.Fd => q"$ArgType.Fd"
       case ValueType.String(nullable) =>
         q"$ArgType.Str(${nullableFlag(nullable)})"
-      case ValueType.Array(nullable) =>
-        q"$ArgType.Arr(${nullableFlag(nullable)})"
+      case ValueType.Array => q"$ArgType.Arr"
       case ValueType.Object(ref, nullable) =>
         val interface =
           ref.fold[Term](q"None")(r => q"Some(${r.term})")

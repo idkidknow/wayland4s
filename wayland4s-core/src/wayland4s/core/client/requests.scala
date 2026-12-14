@@ -40,6 +40,6 @@ enum RequestArg {
   case Str(value: Option[String])
   case Obj(value: Option[Proxy[?]])
   case NewId
-  case Arr(value: Option[IArray[Byte]])
+  case Arr(value: IArray[Byte])
   case Fd(value: Int)
 }

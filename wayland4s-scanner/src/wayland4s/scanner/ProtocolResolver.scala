@@ -157,7 +157,7 @@ private[scanner] object ProtocolResolver {
         case Arg.Type.NewId(ref) =>
           ref.traverse(interfaceRef).andThen(newId)
         case Arg.Type.String(n) => ValueType.String(n.exists(_.value)).validNec
-        case Arg.Type.Array(n) => ValueType.Array(n.exists(_.value)).validNec
+        case Arg.Type.Array => ValueType.Array.validNec
         case Arg.Type.Fd => ValueType.Fd.validNec
         case Arg.Type.Fixed => ValueType.Fixed.validNec
       }

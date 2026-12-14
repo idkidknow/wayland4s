@@ -8,7 +8,7 @@ final class EventArgsReader private[client] (args: Array[EventArg]) {
   def int(index: Int): Int = args(index).asInstanceOf[EventArg.Bits].value
   def string(index: Int): Option[String] =
     args(index).asInstanceOf[EventArg.Str].value
-  def array(index: Int): Option[IArray[Byte]] =
+  def array(index: Int): IArray[Byte] =
     args(index).asInstanceOf[EventArg.Arr].value
 
   def obj[I](index: Int): ObjectRef[Proxy[I]] =
@@ -26,7 +26,7 @@ final class EventArgsReader private[client] (args: Array[EventArg]) {
 private[client] enum EventArg {
   case Bits(value: Int)
   case Str(value: Option[String])
-  case Arr(value: Option[IArray[Byte]])
+  case Arr(value: IArray[Byte])
   case Obj(value: ObjectRef[Proxy[?]])
   case NewId(value: Proxy[?])
   case Descriptor(value: Fd)

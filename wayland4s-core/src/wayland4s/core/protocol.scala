@@ -32,9 +32,8 @@ trait ProtocolInterface {
 }
 
 enum ArgType {
-  case SInt, UInt, Fixed, Fd
+  case SInt, UInt, Fixed, Fd, Arr
   case Str(nullable: Boolean = false)
-  case Arr(nullable: Boolean = false)
   case Obj(interface: Option[ProtocolInterface], nullable: Boolean = false)
   case NewId(interface: ProtocolInterface)
   case DynamicNewId
@@ -63,7 +62,7 @@ final case class Message(
       case ArgType.Fixed => slot("f")
       case ArgType.Fd => slot("h")
       case ArgType.Str(nullable) => slot(if (nullable) "?s" else "s")
-      case ArgType.Arr(nullable) => slot(if (nullable) "?a" else "a")
+      case ArgType.Arr => slot("a")
       case ArgType.Obj(interface, nullable) =>
         slot(if (nullable) "?o" else "o", interface)
       case ArgType.NewId(interface) => slot("n", Some(interface))

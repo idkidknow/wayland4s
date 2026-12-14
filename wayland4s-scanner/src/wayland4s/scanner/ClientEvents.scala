@@ -16,25 +16,19 @@ private[scanner] object ClientEvents {
       val bits = q"args.int($slot)"
       ref.fold[Term](bits)(r => q"${r.term}.fromBits($bits)")
     }
-    def maybeNull(read: Term, nullable: Boolean): Term =
-      if (nullable) read
-      else {
-        val error =
-          Lit.String(
-            s"missing ${i.xml.name.value} event argument ${a.wireName.value}"
-          )
-        q"$read.getOrElse(throw new IllegalStateException($error))"
-      }
 
     a.kind match {
       case ValueType.Int(ref) => integer(ref)
       case ValueType.Uint(ref) => integer(ref)
       case ValueType.Fixed => q"${Fixed.term}.fromBits(args.int($slot))"
       case ValueType.Fd => q"args.fd($slot)"
-      case ValueType.String(nullable) =>
-        maybeNull(q"args.string($slot)", nullable)
-      case ValueType.Array(nullable) =>
-        maybeNull(q"args.array($slot)", nullable)
+      case ValueType.String(true) => q"args.string($slot)"
+      case ValueType.String(false) =>
+        val error = Lit.String(
+          s"missing ${i.xml.name.value} event argument ${a.wireName.value}"
+        )
+        q"args.string($slot).getOrElse(throw new IllegalStateException($error))"
+      case ValueType.Array => q"args.array($slot)"
       case ValueType.Object(_, _) => q"args.obj($slot)"
       case Constructor.Static(ref) =>
         q"args.newId[${ref.tpe}]($slot)"

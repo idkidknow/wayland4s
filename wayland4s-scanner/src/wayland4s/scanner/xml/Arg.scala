@@ -18,7 +18,7 @@ object Arg extends Element[Arg]("arg") {
     case String(allowNull: Option[AllowNull])
     case Object(interface: Option[InterfaceRef], allowNull: Option[AllowNull])
     case NewId(interface: Option[InterfaceRef])
-    case Array(allowNull: Option[AllowNull])
+    case Array
     case Fd
   }
 
@@ -39,7 +39,7 @@ object Arg extends Element[Arg]("arg") {
           case ("string", None, None, n) => Right(String(n))
           case ("object", i, None, n) => Right(Object(i, n))
           case ("new_id", i, None, None) => Right(NewId(i))
-          case ("array", None, None, n) => Right(Array(n))
+          case ("array", None, None, None) => Right(Array)
           case ("fd", None, None, None) => Right(Fd)
           case (_, Some(_), _, _) if kind != "object" && kind != "new_id" =>
             Left(
@@ -55,12 +55,11 @@ object Arg extends Element[Arg]("arg") {
                 s"@enum is only valid for int and uint, found @type='$kind'",
               )
             )
-          case (_, _, _, Some(_))
-              if kind != "object" && kind != "string" && kind != "array" =>
+          case (_, _, _, Some(_)) if kind != "object" && kind != "string" =>
             Left(
               ParseError.at(
                 elem,
-                s"@allow-null is only valid for object, string and array, found @type='$kind'",
+                s"@allow-null is only valid for object and string, found @type='$kind'",
               )
             )
           case _ => Left(ParseError.at(elem, s"unknown argument @type='$kind'"))

@@ -54,9 +54,7 @@ private[client] object PendingEvent {
           case 'i' | 'u' | 'f' => EventArg.Bits(args.nn.argumentInt(i))
           case 's' => EventArg.Str(Option(args.nn.argumentString(i)))
           case 'a' =>
-            EventArg.Arr(
-              Option(args.nn.argumentArray(i)).map(IArray.unsafeFromArray)
-            )
+            EventArg.Arr(IArray.unsafeFromArray(args.nn.argumentArray(i)))
           case 'o' =>
             EventArg.Obj(proxy.connection.recover(args.nn.argumentObject(i)))
           case 'n' =>

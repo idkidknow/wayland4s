@@ -96,8 +96,8 @@ private[internal] object Platform extends PlatformAPI {
       wl_argument.s(wl_argument.asSlice(args, index), cPointer(value))
     def setObject(index: Int, value: WlProxy | Null): Unit =
       wl_argument.o(wl_argument.asSlice(args, index), cPointer(value))
-    def setArray(index: Int, value: WlArray | Null): Unit =
-      wl_argument.a(wl_argument.asSlice(args, index), cPointer(value))
+    def setArray(index: Int, value: WlArray): Unit =
+      wl_argument.a(wl_argument.asSlice(args, index), value)
     def setFd(index: Int, value: Int): Unit =
       wl_argument.h(wl_argument.asSlice(args, index), value)
 
@@ -109,14 +109,13 @@ private[internal] object Platform extends PlatformAPI {
       val value = wl_argument.s(wl_argument.asSlice(args, i))
       if (value.address() == 0) null else value.getString(0)
     }
-    def argumentArray(i: Int): Array[Byte] | Null = {
+    def argumentArray(i: Int): Array[Byte] = {
       val a = wl_argument.a(wl_argument.asSlice(args, i))
-      if (a.address() == 0) null
-      else {
-        val size = Math.toIntExact(wl_array.size(a))
-        if (size == 0) Array.emptyByteArray
-        else wl_array.data(a).asSlice(0, size).toArray(ValueLayout.JAVA_BYTE)
-      }
+      if (a.address() == 0)
+        throw new IllegalStateException(s"null wl_array at argument $i")
+      val size = Math.toIntExact(wl_array.size(a))
+      if (size == 0) Array.emptyByteArray
+      else wl_array.data(a).asSlice(0, size).toArray(ValueLayout.JAVA_BYTE)
     }
     def argumentObject(i: Int): WlProxy | Null =
       nullable(wl_argument.o(wl_argument.asSlice(args, i)))
