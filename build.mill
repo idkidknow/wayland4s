@@ -42,10 +42,10 @@ object docs extends UnidocModule {
 }
 
 val exampleNames = BuildCtx.watchValue {
-  os.list(moduleDir / "example").filter(os.isDir(_)).map(_.last).sorted
+  os.list(moduleDir / "examples").filter(os.isDir(_)).map(_.last).sorted
 }
 
-object example extends Cross[ExampleModule](exampleNames)
+object examples extends Cross[ExampleModule](exampleNames)
 
 trait ExampleModule extends Cross.Module[String] {
   override def moduleDir = super.moduleDir / crossValue

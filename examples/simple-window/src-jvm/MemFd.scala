@@ -1,4 +1,4 @@
-package wayland4s.example
+package wayland4s.examples
 
 import java.lang.foreign.Arena
 import java.lang.foreign.FunctionDescriptor

@@ -1,4 +1,4 @@
-package wayland4s.example
+package wayland4s.examples
 
 import cats.effect.IO
 import cats.effect.IOApp
@@ -124,7 +124,7 @@ object SimpleWindow extends IOApp.Simple {
           pendingSize <- IO.ref((0, 0))
           running <- IO.ref(true)
           redraw <- IO.ref(false)
-          _ <- top.setAppId("wayland4s.example.simple-window")
+          _ <- top.setAppId("wayland4s.examples.simple-window")
           _ <- top.setTitle("wayland4s example")
           _ <- surface.commit
           handler = Events.all[IO].collectMasked {

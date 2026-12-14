@@ -1,4 +1,4 @@
-package wayland4s.example
+package wayland4s.examples
 
 import cats.effect.ExitCode
 import cats.effect.IO

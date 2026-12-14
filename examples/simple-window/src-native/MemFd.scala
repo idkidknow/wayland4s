@@ -1,4 +1,4 @@
-package wayland4s.example
+package wayland4s.examples
 
 import scala.scalanative.posix.unistd
 import scala.scalanative.unsafe.*

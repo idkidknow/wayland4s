@@ -19,7 +19,7 @@ Both include bindings for the core Wayland protocol.
 | wlr-protocols     | `wayland4s-protocols-wlr` | `wayland4s-protocols-wlr-cats` |
 | libwayland-egl    | `wayland4s-egl`           | `wayland4s-egl-cats`           |
 
-For example, [simple-window](example/simple-window/src/SimpleWindow.scala) uses Cats Effect and `xdg-shell` from wayland-protocols.
+For example, [simple-window](examples/simple-window/src/SimpleWindow.scala) uses Cats Effect and `xdg-shell` from wayland-protocols.
 
 ### sbt
 
