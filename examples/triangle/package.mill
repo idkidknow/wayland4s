@@ -1,0 +1,28 @@
+package build.examples.triangle
+
+import build.`wayland4s-egl-cats` as eglCats
+import build.`wayland4s-protocols-cats` as protocolsCats
+import build.examples.ExampleJvmModule
+import mill.scalalib.*
+
+object jvm extends ExampleJvmModule {
+  private val lwjgl = "3.4.3"
+  def moduleDeps = Seq(protocolsCats.jvm, eglCats.jvm)
+  def mvnDeps = Seq(
+    mvn"io.github.dotty-cps-async::cps-async-connect-cats-effect::1.4.0",
+    mvn"org.lwjgl:lwjgl-egl:$lwjgl",
+    mvn"org.lwjgl:lwjgl-opengles:$lwjgl",
+  )
+  def runMvnDeps = {
+    val natives = sys.props("os.arch") match {
+      case "aarch64" | "arm64" => "natives-linux-arm64"
+      case "amd64" | "x86_64" => "natives-linux"
+      case arch =>
+        sys.error(s"Unsupported architecture: $arch")
+    }
+    Seq(
+      mvn"org.lwjgl:lwjgl:$lwjgl;classifier=$natives",
+      mvn"org.lwjgl:lwjgl-opengles:$lwjgl;classifier=$natives",
+    )
+  }
+}
