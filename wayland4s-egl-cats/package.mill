@@ -1,0 +1,19 @@
+package build.`wayland4s-egl-cats`
+
+import build.WaylandNativeModule
+import build.WaylandPlatformModule
+import build.WaylandPublishModule
+import build.`wayland4s-cats` as cats
+import build.`wayland4s-egl` as egl
+
+trait EglCatsModule extends WaylandPlatformModule with WaylandPublishModule {
+  def pomDescription = "Cats Effect integration for Wayland EGL windows"
+}
+
+object jvm extends EglCatsModule {
+  def moduleDeps = Seq(cats.jvm, egl.jvm)
+}
+
+object native extends EglCatsModule with WaylandNativeModule {
+  def moduleDeps = Seq(cats.native, egl.native)
+}

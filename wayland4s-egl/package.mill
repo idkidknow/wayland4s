@@ -1,0 +1,24 @@
+package build.`wayland4s-egl`
+
+import build.JextractModule
+import build.WaylandNativeModule
+import build.WaylandPlatformModule
+import build.WaylandPublishModule
+import build.`wayland4s-core` as core
+import mill.*
+
+trait EglModule extends WaylandPlatformModule with WaylandPublishModule {
+  def pomDescription = "Wayland EGL windows for Scala clients"
+}
+
+object jvm extends EglModule with JextractModule {
+  def moduleDeps = Seq(core.jvm)
+  def jextractPackage = "wayland4s.egl.internal"
+  def jextractHeaders = Seq("wayland-egl-core.h")
+  override def jextractLibraries = Seq("wayland-egl")
+  override def jextractIncludeDirs = Task { Seq(core.waylandIncludeDir()) }
+}
+
+object native extends EglModule with WaylandNativeModule {
+  def moduleDeps = Seq(core.native)
+}

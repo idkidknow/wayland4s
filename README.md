@@ -13,10 +13,11 @@
 Use `wayland4s-core` for the synchronous API or `wayland4s-cats` for Cats Effect.
 Both include bindings for the core Wayland protocol.
 
-| Optional bindings | Synchronous API | Cats Effect |
-| --- | --- | --- |
-| wayland-protocols | `wayland4s-protocols` | `wayland4s-protocols-cats` |
-| wlr-protocols | `wayland4s-protocols-wlr` | `wayland4s-protocols-wlr-cats` |
+| Optional bindings | Synchronous API           | Cats Effect                    |
+| ----------------- | ------------------------- | ------------------------------ |
+| wayland-protocols | `wayland4s-protocols`     | `wayland4s-protocols-cats`     |
+| wlr-protocols     | `wayland4s-protocols-wlr` | `wayland4s-protocols-wlr-cats` |
+| libwayland-egl    | `wayland4s-egl`           | `wayland4s-egl-cats`           |
 
 For example, [simple-window](example/simple-window/src/SimpleWindow.scala) uses Cats Effect and `xdg-shell` from wayland-protocols.
 
