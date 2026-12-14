@@ -27,6 +27,19 @@ final class Proxy[F[_], I] private (val toInner: Inner.Proxy[I])(using
   def isAlive: F[Boolean] = F.delay(toInner.isAlive)
   def id: F[Int] = F.delay(toInner.id)
   def version: F[Int] = F.delay(toInner.version)
+
+  /** Borrow the native proxy pointer for use with the same libwayland. For the
+   *  display this is the original `wl_display *`.
+   *
+   *  Each run fails with `IllegalStateException` if the proxy has been
+   *  destroyed or the connection has been closed. Keep both alive until all
+   *  native users have finished, including any that retain the pointer.
+   *
+   *  Native users must never destroy the proxy, disconnect the display or
+   *  change the proxy's event queue, dispatcher or user data.
+   */
+  def unsafeAddress: F[Long] = F.delay(toInner.unsafeAddress)
+
   def destroyLocal: F[Unit] = F.delay(toInner.destroyLocal())
 
   override def equals(other: Any): Boolean = other match {

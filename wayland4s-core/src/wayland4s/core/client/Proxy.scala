@@ -25,12 +25,26 @@ final class Proxy[I] private[client] (
 
   /** Whether this proxy is still registered on its connection. Another thread
    *  may destroy it before the next operation. Queued events retain the same
-   *  proxy after destruction, but requests, `id` and `version` require a live
-   *  proxy.
+   *  proxy after destruction, but requests, `id`, `version` and `unsafeAddress`
+   *  require a live proxy.
    */
   def isAlive: Boolean = connection.isAlive(this)
 
   def id: Int = connection.id(this)
   def version: Int = connection.version(this)
+
+  /** Borrow the native proxy pointer for use with the same libwayland. For the
+   *  display this is the original `wl_display *`.
+   *
+   *  Lookup throws `IllegalStateException` if the proxy has been destroyed or
+   *  the connection has been closed. It does not extend either lifetime. Keep
+   *  both alive until all native users have finished, including any that retain
+   *  the pointer.
+   *
+   *  Native users must never destroy the proxy, disconnect the display or
+   *  change the proxy's event queue, dispatcher or user data.
+   */
+  def unsafeAddress: Long = connection.unsafeAddress(this)
+
   def destroyLocal(): Unit = connection.destroyLocal(this)
 }

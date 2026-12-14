@@ -223,6 +223,10 @@ final class ClientConnection private (
   private[client] def version(p: Proxy[?]): Int = stateLock.synchronized {
     internal.wlProxyGetVersion(resolve(p).ptr)
   }
+  private[client] def unsafeAddress(p: Proxy[?]): Long =
+    stateLock.synchronized {
+      internal.addressOf(resolve(p).ptr)
+    }
 
   private def checkDestroy(entry: ProxyEntry): Unit = {
     require(
