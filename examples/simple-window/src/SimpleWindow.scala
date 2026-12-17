@@ -64,10 +64,10 @@ object SimpleWindow extends IOApp.Simple {
       _ <- Resource.eval(IO.blocking {
         Files.write(Path.of(s"/proc/self/fd/$fd"), render(time))
       })
-      pool <- shm.createPool(fd, length).resource(_.destroy)
+      pool <- shm.createPool(fd, length).managedBy.destroy
       buf <- pool
         .createBuffer(0, width, height, stride, WlShm.Format.Xrgb8888)
-        .resource(_.destroy)
+        .managed
     } yield buf
 
     // Each commit has fresh, immutable storage. The compositor keeps its own fd.
@@ -83,7 +83,7 @@ object SimpleWindow extends IOApp.Simple {
   def run: IO[Unit] = ClientConnection.connect[IO]().use(runExample)
 
   private def runExample(c: ClientConnection[IO]): IO[Unit] =
-    c.display.getRegistry.local.use { registry =>
+    c.display.getRegistry.managed.use { registry =>
       val required = Set(WlCompositor.name, WlShm.name, XdgWmBase.name)
       val objects = for {
         globals <- Resource.eval(IO.ref(Vector.empty[WlRegistry.Event.Global]))
@@ -109,12 +109,12 @@ object SimpleWindow extends IOApp.Simple {
               find(XdgWmBase.name),
             ).tupled
         })
-        compositor <- registry.bind(compositorName, WlCompositor, 1).local
-        shm <- registry.bind(shmName, WlShm, 1).local
-        wm <- registry.bind(wmName, XdgWmBase, 1).resource(_.destroy)
-        surface <- compositor.createSurface.resource(_.destroy)
-        xdg <- wm.getXdgSurface(surface).resource(_.destroy)
-        top <- xdg.getToplevel.resource(_.destroy)
+        compositor <- registry.bind(compositorName, WlCompositor, 1).managed
+        shm <- registry.bind(shmName, WlShm, 1).managed
+        wm <- registry.bind(wmName, XdgWmBase, 1).managed
+        surface <- compositor.createSurface.managed
+        xdg <- wm.getXdgSurface(surface).managed
+        top <- xdg.getToplevel.managed
       } yield (shm, wm, surface, xdg, top)
 
       objects.use { (shm, wm, surface, xdg, top) =>
@@ -152,7 +152,7 @@ object SimpleWindow extends IOApp.Simple {
               )
           _ <- awaitRedraw(handler)
           start <- IO.monotonic
-          _ <- surface.frame.local
+          _ <- surface.frame.managed
             .use { callback =>
               val tick = callback.events.handle {
                 case WlCallback.Event.Done(_) =>

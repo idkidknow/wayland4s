@@ -21,7 +21,7 @@ object ListClipboardTypes extends IOApp {
   def run(args: List[String]): IO[ExitCode] = {
     val session = for {
       c <- ClientConnection.connect[IO]()
-      registry <- c.display.getRegistry.local
+      registry <- c.display.getRegistry.managed
       globals <- Resource.eval(IO.ref(Vector.empty[WlRegistry.Event.Global]))
       _ <- Resource.eval(c.defaultQueue.roundtrip(registry.events.collect {
         case g: WlRegistry.Event.Global
@@ -40,11 +40,11 @@ object ListClipboardTypes extends IOApp {
             )
           (find(WlSeat.name), find(ExtDataControlManagerV1.name)).tupled
       })
-      seat <- registry.bind(seatName, WlSeat, 1).local
+      seat <- registry.bind(seatName, WlSeat, 1).managed
       manager <- registry
         .bind(managerName, ExtDataControlManagerV1, 1)
-        .resource(_.destroy)
-      device <- manager.getDataDevice(seat).resource(_.destroy)
+        .managed
+      device <- manager.getDataDevice(seat).managed
       // An offer may still be waiting for its selection when dispatch exits.
       pending <- Resource.make(IO.ref(Map.empty[OfferProxy, Vector[String]]))(
         _.get.flatMap(_.keys.toList.traverse_(_.destroy))

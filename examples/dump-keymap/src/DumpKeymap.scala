@@ -31,7 +31,7 @@ object DumpKeymap extends IOApp {
 
   private def dumpKeymap(c: ClientConnection[IO]): IO[Unit] = {
     val keyboard = for {
-      registry <- c.display.getRegistry.local
+      registry <- c.display.getRegistry.managed
       found <- Resource.eval(IO.ref(VectorMap.empty[Int, Global]))
       _ <- Resource.eval(c.defaultQueue.roundtrip(registry.events.handle {
         case g: Global =>
@@ -41,7 +41,7 @@ object DumpKeymap extends IOApp {
       }))
       globals <- Resource.eval(found.get.map(_.values.toVector))
       seats <- globals.filter(_.interface == WlSeat.name).traverse { global =>
-        registry.bind(global.name, WlSeat, 1).local
+        registry.bind(global.name, WlSeat, 1).managed
       }
       seat <- Resource.eval {
         for {
@@ -59,7 +59,7 @@ object DumpKeymap extends IOApp {
           )
         } yield seat
       }
-      keyboard <- seat.getKeyboard.local
+      keyboard <- seat.getKeyboard.managed
     } yield keyboard
 
     keyboard.use { kbd =>

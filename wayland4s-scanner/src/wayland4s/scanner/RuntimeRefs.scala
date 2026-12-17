@@ -32,5 +32,6 @@ private[scanner] object RuntimeRefs {
   val CatsInterface = ref(Cats, "Interface").tpe
   val CatsEventsType = ref(Cats, "Events").tpe
   val CatsCreation = ref(Cats, "Creation").tpe
+  val CatsManagedBy = ref(Cats, "ManagedBy").tpe
   val CatsClientRequests = ref(Cats, "ClientRequests").term
 }

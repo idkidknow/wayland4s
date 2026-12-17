@@ -64,6 +64,62 @@ private[scanner] object RequestMethod {
     )
   }
 
+  def management(owner: Type, i: ClientInterface): List[Stat] = {
+    val destructors = i.requests.filter(
+      _.message.xml.`type`.contains(xml.MessageType.Destructor)
+    )
+    val result = t"_root_.cats.effect.Resource[F, ${CatsProxy.tpe}[F, $owner]]"
+    def target(suffix: String): Mod = {
+      val name = Lit.String(s"${i.xml.name.value}_managed_$suffix")
+      mod"@_root_.scala.annotation.targetName($name)"
+    }
+    val explicit = destructors.collect {
+      case r if r.constructor.isEmpty =>
+        val params = r.message.args.flatMap(ArgumentType.catsRequestParameters)
+        val args = r.message.args.map(_.name)
+        val destroy =
+          if (args.isEmpty) q"_.${r.name}" else q"_.${r.name}(..$args)"
+        definition(
+          r,
+          result,
+          Option.when(params.nonEmpty)(params).toList,
+          q"$CatsClientRequests.manage(__self)($destroy)",
+          List(target(r.name.value)),
+          tags = "\nRelease sends this request or cleans up locally on a failed connection." ::
+            r.message.xml.since.filter(_.value > 1).toList.map { v =>
+              s"Below version ${v.value}, release fails with `InvalidArgument`."
+            },
+        )
+    }
+    val methods = Option.when(explicit.nonEmpty)(
+      q"extension [F[_]](__self: $CatsManagedBy[F, $owner]) { ..$explicit }"
+    )
+    val default: Option[(Term, String)] = destructors match {
+      case Nil =>
+        Some((q"__self.local", "Release destroys the proxy locally."))
+      case r :: Nil if r.message.args.isEmpty =>
+        val body = r.message.xml.since.filter(_.value > 1) match {
+          case None => q"__self.managedBy.${r.name}"
+          case Some(since) =>
+            q"$CatsClientRequests.manage(__self.managedBy, localBefore = ${Lit.Int(since.value)})(_.${r.name})"
+        }
+        Some(
+          (
+            body,
+            s"Release sends `${r.name.value}`. Older proxy versions and failed connections use local cleanup.",
+          )
+        )
+      case _ => None
+    }
+    val auto = default.map { case (body, doc) =>
+      val mods = List(target("default"))
+      val method = q"..$mods def managed: $result = $body"
+        .copyWithComments(begComment = documentation(doc))
+      q"extension [F[_]](__self: $CatsCreation[F, $owner]) { $method }"
+    }
+    List(auto, methods).flatten
+  }
+
   private def encode(a: Argument[RequestArgType]): List[Term] = {
     val n = a.name
     def optional(nullable: Boolean): Term =

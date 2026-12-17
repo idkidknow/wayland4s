@@ -30,7 +30,7 @@ object Triangle extends IOApp.Simple {
 
   private def showWindow: IO[Unit] = asyncScope[IO] {
     val connection = ClientConnection.connect[IO]().await
-    val registry = connection.display.getRegistry.local.await
+    val registry = connection.display.getRegistry.managed.await
     val queue = connection.defaultQueue
     var globals = Map.empty[String, Int]
     queue
@@ -49,11 +49,11 @@ object Triangle extends IOApp.Simple {
       registry.bind(name, interface, 1)
     }
 
-    val compositor = bind(WlCompositor).local.await
-    val wm = bind(XdgWmBase).resource(_.destroy).await
-    val surface = compositor.createSurface.resource(_.destroy).await
-    val xdg = wm.getXdgSurface(surface).resource(_.destroy).await
-    val top = xdg.getToplevel.resource(_.destroy).await
+    val compositor = bind(WlCompositor).managed.await
+    val wm = bind(XdgWmBase).managed.await
+    val surface = compositor.createSurface.managed.await
+    val xdg = wm.getXdgSurface(surface).managed.await
+    val top = xdg.getToplevel.managed.await
 
     top.setAppId("wayland4s.examples.triangle").await
     top.setTitle("Triangle").await

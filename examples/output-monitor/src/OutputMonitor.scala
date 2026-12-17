@@ -15,7 +15,7 @@ object OutputMonitor extends IOApp.Simple {
       connection <- ClientConnection.connect[IO]()
       main = connection.defaultQueue
       query <- connection.newEventQueue
-      registry <- connection.display.getRegistry.local
+      registry <- connection.display.getRegistry.managed
     } yield (main, query, registry)
 
     session.use { (main, query, registry) =>
@@ -59,9 +59,7 @@ object OutputMonitor extends IOApp.Simple {
       .min(WlOutput.version.toLong)
       .toInt
     val output =
-      registry.createOn(query).bind(name, WlOutput, version).resource { p =>
-        if (version >= 3) p.release else p.destroyLocal
-      }
+      registry.createOn(query).bind(name, WlOutput, version).managed
     output.use { sender =>
       for {
         lines <- IO.ref(Vector.empty[String])

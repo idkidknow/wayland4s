@@ -22,7 +22,7 @@ private[scanner] object CatsGenerator {
     CatsEvents.interface(core, i) ++ List(
       adapters(t"$CatsCreationRequests[F, $t]", constructors),
       adapters(t"${CatsProxy.tpe}[F, $t]", ordinary),
-    ).flatten
+    ).flatten ++ RequestMethod.management(t, i)
   }
 
   def generate(

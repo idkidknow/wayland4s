@@ -104,6 +104,7 @@ private[scanner] object ScalaNames {
     "CreationRequests",
     "Fixed",
     "Creation",
+    "ManagedBy",
     "Handler",
     "Events",
     "Interface",

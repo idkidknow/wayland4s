@@ -29,7 +29,7 @@ object ListGlobals extends IOApp.Simple {
   private def discover: IO[Vector[Global]] = {
     val session = for {
       connection <- ClientConnection.connect[IO]()
-      registry <- connection.display.getRegistry.local
+      registry <- connection.display.getRegistry.managed
     } yield (connection, registry)
 
     session.use { (connection, registry) =>
