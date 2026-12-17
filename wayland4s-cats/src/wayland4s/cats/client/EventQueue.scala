@@ -3,8 +3,6 @@ package wayland4s.cats.client
 import cats.effect.Async
 import cats.effect.Resource
 import cats.syntax.all.*
-import wayland4s.cats.client.protocol.WlCallback
-import wayland4s.cats.client.protocol.events
 import wayland4s.cats.client.protocol.sync
 import wayland4s.core.client as Inner
 
@@ -39,7 +37,7 @@ final class EventQueue[F[_]] private (val toInner: Inner.EventQueue)(using
   private def turn(session: DispatchSession[F], handler: Handler[F]): F[Int] =
     (connection.collectPending *> session.drain(handler)).flatMap {
       case 0 =>
-        connection.readOrCollect(prepareRead) *> session.drain(handler)
+        prepareRead.use(connection.readOrCollect) *> session.drain(handler)
       case count =>
         PreparedRead.flush(connection).as(count)
     }
@@ -50,19 +48,27 @@ final class EventQueue[F[_]] private (val toInner: Inner.EventQueue)(using
   def dispatch(handler: Handler[F]): F[Int] =
     openDispatch.use(turn(_, handler))
 
-  /** Dispatch whole turns until this queue's sync callback is delivered. */
-  def roundtrip(handler: Handler[F]): F[Unit] =
-    openDispatch.use { session =>
-      connection.display.createOn(this).sync.local.use { callback =>
-        F.ref(false).flatMap { done =>
-          val ack = callback.events.handle { case WlCallback.Event.Done(_) =>
-            done.set(true)
-          }
-          val step = turn(session, ack.orElse(handler)) *> done.get
-          step.iterateUntil(identity).void
+  /** Dispatch this queue until the server replies to a sync request. */
+  def roundtrip(handler: Handler[F]): F[Unit] = {
+    val resources = for {
+      session <- openDispatch
+      replies <- connection.newEventQueue
+      reply <- replies.openDispatch
+      _ <- connection.display.createOn(replies).sync.local
+    } yield (session, replies, reply)
+
+    resources.use { (session, replies, reply) =>
+      val read =
+        connection.prepareRead(this, replies).use(connection.readOrCollect)
+      val step = connection.collectPending *> session.drain(handler) *>
+        reply.dispatchNext(Handler.empty).flatMap {
+          case true => F.pure(true)
+          case false => read.as(false)
         }
-      }
+      // Another reader may have collected user events just before the reply.
+      step.iterateUntil(identity) *> session.drain(handler).void
     }
+  }
 }
 
 object EventQueue {

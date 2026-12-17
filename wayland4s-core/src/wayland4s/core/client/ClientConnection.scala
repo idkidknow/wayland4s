@@ -431,34 +431,23 @@ final class ClientConnection private (
     stateLock.synchronized(failure.foreach(throw _))
   }
 
-  /** Reserve a socket read when the native queue is empty, independently of
-   *  events already collected into any Scala queue.
-   *
-   *  @throws ClientException.InvalidState
-   *    if the connection is closed.
-   *  @throws ClientException.ConnectionFailure
-   *    if the connection has failed or read preparation fails.
-   */
-  def prepareRead(): Option[PreparedRead] = reserveRead(None)
-
-  /** Also require the selected Scala queue to be empty.
+  /** Reserve a socket read only if the native queue and all supplied Scala
+   *  queues are empty. With no arguments, only the native queue matters.
    *
    *  @throws ClientException.InvalidArgument
-   *    if the queue belongs to another connection.
+   *    if any queue belongs to another connection.
    *  @throws ClientException.InvalidState
-   *    if the queue or connection is closed.
+   *    if the connection or any supplied queue is closed.
    *  @throws ClientException.ConnectionFailure
    *    if the connection has failed or read preparation fails.
    */
-  def prepareRead(queue: EventQueue): Option[PreparedRead] =
-    reserveRead(Some(queue))
-
-  /** The dispatch lock excludes an event in transit to the selected queue. */
-  private def reserveRead(queue: Option[EventQueue]): Option[PreparedRead] =
+  def prepareRead(queues: EventQueue*): Option[PreparedRead] = {
+    val selected = queues.toVector
+    // Keep events from moving into any selected queue until we reserve the read.
     dispatchLock {
       stateLock.synchronized {
-        checkQueue(queue.getOrElse(defaultQueue))
-        if (queue.exists(_.hasPending)) None
+        if (selected.isEmpty) checkOpen() else selected.foreach(checkQueue)
+        if (selected.exists(_.hasPending)) None
         else {
           val reservation =
             new PreparedRead(internal.wlDisplayGetFd(displayPtr), this)
@@ -472,6 +461,7 @@ final class ClientConnection private (
         }
       }
     }
+  }
 
   private[client] def readEvents(): Unit = {
     // A reservation predating a failure still needs to be consumed or canceled.

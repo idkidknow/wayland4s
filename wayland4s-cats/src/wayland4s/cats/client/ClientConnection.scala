@@ -28,7 +28,15 @@ final class ClientConnection[F[_]] private (
 
   /** Reserve a read if the native queue is empty. */
   def prepareRead: Resource[F, Option[PreparedRead[F]]] =
-    PreparedRead.reserve[F](toInner.prepareRead())
+    prepareRead()
+
+  /** Reserve a read only if the native queue and all supplied Scala queues are
+   *  empty. Each queue must be open and belong to this connection.
+   */
+  def prepareRead(
+      queues: EventQueue[F]*
+  ): Resource[F, Option[PreparedRead[F]]] =
+    PreparedRead.reserve[F](toInner.prepareRead(queues.map(_.toInner)*))
 
   /** Collect native pending events into their respective queues without
    *  invoking application handlers or waiting for input.
@@ -38,12 +46,12 @@ final class ClientConnection[F[_]] private (
   /** Collect native pending events or flush, wait for input and read once. This
    *  never invokes application handlers.
    */
-  def readOnce: F[Unit] = readOrCollect(prepareRead)
+  def readOnce: F[Unit] = prepareRead.use(readOrCollect)
 
   private[client] def readOrCollect(
-      reservation: Resource[F, Option[PreparedRead[F]]]
+      reservation: Option[PreparedRead[F]]
   ): F[Unit] =
-    reservation.use {
+    reservation match {
       case None => collectPending <* PreparedRead.flush(this)
       case Some(read) => read.awaitReadable(this) *> read.read
     }
