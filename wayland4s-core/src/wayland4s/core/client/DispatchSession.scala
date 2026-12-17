@@ -20,6 +20,17 @@ final class DispatchSession private[client] (queue: EventQueue)
     queue.nextPending()
   }
 
+  private[client] def drain(dispatcher: Incoming => Unit): Int = {
+    var count = 0
+    var event = next()
+    while (event.nonEmpty) {
+      dispatcher(event.get)
+      count += 1
+      event = next()
+    }
+    count
+  }
+
   override def close(): Unit = synchronized {
     if (open) {
       queue.connection.endDispatch(queue)

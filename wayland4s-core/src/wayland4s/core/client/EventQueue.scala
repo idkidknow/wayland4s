@@ -1,6 +1,9 @@
 package wayland4s.core.client
 
+import wayland4s.core.client.ClientConnection.TryFlushResult
+
 import scala.collection.mutable
+import scala.util.Using
 import scala.util.control.NonFatal
 
 /** Events for the proxies assigned to this queue, in native dispatch order.
@@ -94,20 +97,100 @@ final class EventQueue private[client] (val connection: ClientConnection)
    *  @throws ClientException.ConnectionFailure
    *    if the connection has failed or collecting or decoding events fails.
    */
-  def dispatchPending(dispatcher: Incoming => Unit): Int = {
-    val session = openDispatch()
-    try {
+  def dispatchPending(dispatcher: Incoming => Unit): Int =
+    Using.resource(openDispatch()) { session =>
       connection.collectPending()
-      var count = 0
-      var next = session.next()
-      while (next.nonEmpty) {
-        dispatcher(next.get)
-        count += 1
-        next = session.next()
+      session.drain(dispatcher)
+    }
+
+  private def flush(): TryFlushResult =
+    connection.tryFlush() match {
+      case TryFlushResult.Err(cause) => throw cause
+      case result => result
+    }
+
+  private def awaitReadable(fd: Int): Unit = {
+    var readable = false
+    while (!readable) {
+      val watchWritable = flush() == TryFlushResult.WouldBlock
+      // Another thread can fail the connection without any socket activity.
+      // Subscribe before blocking, then recheck after a wakeup.
+      readable = Using.resource(new SocketPoll(fd, watchWritable)) { poll =>
+        connection.pollFailure(poll) match {
+          case Readiness.Ready(cause) => throw cause
+          case Readiness.Waiting(registration) =>
+            Using.resource(registration)(_ => poll.awaitReadable())
+        }
       }
-      count
-    } finally session.close()
+    }
   }
+
+  private def readOrCollect(prepared: Option[PreparedRead]): Unit =
+    prepared match {
+      case None =>
+        connection.collectPending()
+        flush()
+      case Some(read) =>
+        Using.resource(read) { reservation =>
+          awaitReadable(reservation.fd)
+          reservation.read()
+        }
+    }
+
+  /** Dispatch pending events or block the calling thread for one read. Input
+   *  for other queues alone may result in a count of zero. The dispatcher owns
+   *  each event and its exceptions propagate unchanged as in
+   *  [[dispatchPending]].
+   *
+   *  @throws ClientException.InvalidState
+   *    if the queue or connection is closed or the queue is already
+   *    dispatching.
+   *  @throws ClientException.OperationFailed
+   *    if flushing or waiting for socket readiness fails.
+   *  @throws ClientException.ConnectionFailure
+   *    if the connection has failed or fails during dispatch.
+   */
+  def blockingDispatch(dispatcher: Incoming => Unit): Int =
+    Using.resource(openDispatch()) { session =>
+      connection.collectPending()
+      session.drain(dispatcher) match {
+        case 0 =>
+          readOrCollect(prepareRead())
+          session.drain(dispatcher)
+        case count =>
+          flush()
+          count
+      }
+    }
+
+  /** Dispatch this queue until the server replies to a sync request. If the
+   *  dispatcher throws, its exception propagates unchanged.
+   *
+   *  @throws ClientException.InvalidState
+   *    if the queue or connection is closed or the queue is already
+   *    dispatching.
+   *  @throws ClientException.OperationFailed
+   *    if creating the callback, flushing or waiting for socket readiness
+   *    fails.
+   *  @throws ClientException.ConnectionFailure
+   *    if the connection has failed or fails during the roundtrip.
+   */
+  def roundtrip(dispatcher: Incoming => Unit): Unit =
+    Using.resources(openDispatch(), connection.newEventQueue()) {
+      (session, replies) =>
+        val callback = connection.display.createOn(replies).sync()
+        try {
+          connection.collectPending()
+          // Only wl_callback.done can arrive on the private queue.
+          while (!replies.hasPending) {
+            session.drain(dispatcher)
+            readOrCollect(connection.prepareRead(this, replies))
+          }
+          // The same read may have collected user events before the reply.
+          session.drain(dispatcher)
+          ()
+        } finally callback.destroyLocal()
+    }
 
   /** Also require this Scala queue to be empty before reserving a read.
    *
