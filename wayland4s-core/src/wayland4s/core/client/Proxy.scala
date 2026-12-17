@@ -30,21 +30,47 @@ final class Proxy[I] private[client] (
    */
   def isAlive: Boolean = connection.isAlive(this)
 
+  /** The Wayland object ID.
+   *
+   *  @throws ClientException.InvalidState
+   *    if the proxy was destroyed or the connection is closed.
+   *  @throws ClientException.ConnectionFailure
+   *    if the connection has failed.
+   */
   def id: Int = connection.id(this)
+
+  /** The protocol version of this proxy.
+   *
+   *  @throws ClientException.InvalidState
+   *    if the proxy was destroyed or the connection is closed.
+   *  @throws ClientException.ConnectionFailure
+   *    if the connection has failed.
+   */
   def version: Int = connection.version(this)
 
   /** Borrow the native proxy pointer for use with the same libwayland. For the
    *  display this is the original `wl_display *`.
    *
-   *  Lookup throws `IllegalStateException` if the proxy has been destroyed or
-   *  the connection has been closed. It does not extend either lifetime. Keep
-   *  both alive until all native users have finished, including any that retain
-   *  the pointer.
+   *  Lookup does not extend either lifetime. Keep both alive until all native
+   *  users have finished, including any that retain the pointer.
    *
    *  Native users must never destroy the proxy, disconnect the display or
    *  change the proxy's event queue, dispatcher or user data.
+   *
+   *  @throws ClientException.InvalidState
+   *    if the proxy was destroyed or the connection is closed.
+   *  @throws ClientException.ConnectionFailure
+   *    if the connection has failed.
    */
   def unsafeAddress: Long = connection.unsafeAddress(this)
 
+  /** Destroy the local proxy without sending a protocol request. This remains
+   *  available after a connection failure.
+   *
+   *  @throws ClientException.InvalidArgument
+   *    if this is the display proxy.
+   *  @throws ClientException.InvalidState
+   *    if the proxy was destroyed or the connection is closed.
+   */
   def destroyLocal(): Unit = connection.destroyLocal(this)
 }

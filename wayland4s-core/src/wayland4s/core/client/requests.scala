@@ -7,6 +7,18 @@ package wayland4s.core.client
  *  `new_id`, the same version encoded in the arguments.
  */
 object ClientRequests {
+
+  /** Send a request that does not create an object.
+   *
+   *  @throws ClientException.InvalidArgument
+   *    for an unknown opcode, an unsupported request version, a foreign proxy,
+   *    an embedded NUL or an attempt to destroy the display.
+   *  @throws ClientException.InvalidState
+   *    if the connection is closed or a proxy was destroyed.
+   *  @throws ClientException.ConnectionFailure
+   *    if the connection has failed or libwayland reports a fatal error while
+   *    sending the request.
+   */
   def send[I](
       target: Proxy[I],
       opcode: Int,
@@ -14,6 +26,19 @@ object ClientRequests {
   ): Unit =
     target.connection.send(target, opcode, args)
 
+  /** Send a constructor request and register its new proxy.
+   *
+   *  @throws ClientException.InvalidArgument
+   *    for an unknown opcode, an unsupported request or bind version, a foreign
+   *    proxy or queue, or an embedded NUL.
+   *  @throws ClientException.InvalidState
+   *    if the connection or queue is closed or a proxy was destroyed.
+   *  @throws ClientException.OperationFailed
+   *    if libwayland cannot create the proxy.
+   *  @throws ClientException.ConnectionFailure
+   *    if the connection has failed, libwayland reports a fatal error or proxy
+   *    registration fails.
+   */
   def construct[I, J](
       factory: CreationRequests[I],
       opcode: Int,

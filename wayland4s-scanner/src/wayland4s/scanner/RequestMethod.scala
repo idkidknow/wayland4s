@@ -12,6 +12,7 @@ private[scanner] object RequestMethod {
       paramss: List[List[Term.Param]],
       body: Term,
       annotations: List[Mod] = Nil,
+      tags: List[String] = Nil,
   ): Defn.Def = {
     val mods = annotations ++ deprecated(request.message.xml.deprecatedSince)
     val tparams = Option
@@ -19,7 +20,7 @@ private[scanner] object RequestMethod {
       .toList
     val method =
       q"..$mods def ${request.name}[..$tparams](...$paramss): $returnType = $body"
-    method.copyWithComments(begComment = messageDoc(request.message.xml))
+    method.copyWithComments(begComment = messageDoc(request.message.xml, tags))
   }
 
   def suspended(owner: xml.Name, request: ClientRequest): Defn.Def = {
@@ -88,6 +89,41 @@ private[scanner] object RequestMethod {
     }
   }
 
+  private def requestErrors(request: ClientRequest): List[String] = {
+    val m = request.message
+    val creates = request.constructor.isDefined
+    val invalid = List(
+      Option
+        .when(m.xml.since.exists(_.value > 1))("the proxy version is too low"),
+      Option.when(creates)("the selected queue belongs to another connection"),
+      Option.when(request.constructor.contains(Constructor.Dynamic))(
+        "the bind version is invalid"
+      ),
+      Option.when(m.args.exists(_.kind.isInstanceOf[ValueType.Object]))(
+        "a proxy belongs to another connection"
+      ),
+      Option.when(m.args.exists(_.kind.isInstanceOf[ValueType.String]))(
+        "a string contains an embedded NUL"
+      ),
+    ).flatten
+    val closed = if (creates) "connection or queue" else "connection"
+    val error = ClientException.syntax.stripPrefix("_root_.")
+    List(
+      Option.when(invalid.nonEmpty)(
+        s"@throws $error.InvalidArgument if ${invalid.mkString(" or ")}."
+      ),
+      Some(
+        s"@throws $error.InvalidState if a proxy was destroyed or the $closed is closed."
+      ),
+      Option.when(creates)(
+        s"@throws $error.OperationFailed if libwayland cannot create the proxy."
+      ),
+      Some(
+        s"@throws $error.ConnectionFailure if the connection has failed or fails during the request."
+      ),
+    ).flatten
+  }
+
   def synchronous(
       owner: Type.Name,
       request: ClientRequest,
@@ -114,6 +150,7 @@ private[scanner] object RequestMethod {
         ),
         List(request.params),
         body,
+        tags = requestErrors(request),
       )
     q"extension (__self: $receiver) { $method }"
   }

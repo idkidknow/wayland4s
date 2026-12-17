@@ -27,7 +27,7 @@ private[scanner] object ClientEvents {
         val error = Lit.String(
           s"missing ${i.xml.name.value} event argument ${a.wireName.value}"
         )
-        q"args.string($slot).getOrElse(throw new IllegalStateException($error))"
+        q"args.string($slot).getOrElse(throw $ClientException.InvalidState($error))"
       case ValueType.Array => q"args.array($slot)"
       case ValueType.Object(_, _) => q"args.obj($slot)"
       case Constructor.Static(ref) =>
@@ -58,7 +58,7 @@ private[scanner] object ClientEvents {
     }
     val error = Lit.String(s"unknown ${i.xml.name.value} event opcode ")
     val cases =
-      known :+ p"case other => throw new IllegalArgumentException($error + other)"
+      known :+ p"case other => throw $ClientException.InvalidArgument($error + other)"
     val mods = Option
       .when(i.events.exists(_.message.xml.deprecatedSince.isDefined))(
         mod"""@_root_.scala.annotation.nowarn("cat=deprecation")"""

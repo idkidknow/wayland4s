@@ -14,7 +14,9 @@ final class EventQueue private[client] (val connection: ClientConnection)
   private val pending = mutable.ArrayDeque.empty[PendingEvent[?]]
 
   /** Guarded by `pending`. */
-  private var stopped: Option[Throwable] = None
+  private var stopped: Option[
+    ClientException.ConnectionFailure | ClientException.InvalidState
+  ] = None
   private var waiters = Set.empty[Waiter]
 
   private final class Waiter(wake: Either[Throwable, Unit] => Unit)
@@ -27,10 +29,13 @@ final class EventQueue private[client] (val connection: ClientConnection)
   }
 
   /** Register a one-shot wakeup for pending events or queue termination. May
-   *  run immediately if already ready. Readiness reserves no event. Closing the
-   *  registration removes it unless a wakeup was already selected. The callback
-   *  runs inline outside internal locks and should return promptly. Non-fatal
-   *  callback errors are reported to stderr so other waiters still run.
+   *  run immediately if already ready. A closed queue signals
+   *  [[ClientException.InvalidState]] and a failed connection signals its
+   *  [[ClientException.ConnectionFailure]] through `Left`. Readiness reserves
+   *  no event. Closing the registration removes it unless a wakeup was already
+   *  selected. The callback runs inline outside internal locks and should
+   *  return promptly. Non-fatal callback errors are reported to stderr so other
+   *  waiters still run.
    */
   def onPending(wake: Either[Throwable, Unit] => Unit): AutoCloseable = {
     val waiter = new Waiter(wake)
@@ -67,7 +72,9 @@ final class EventQueue private[client] (val connection: ClientConnection)
       }
     }
 
-  private[client] def stop(cause: Throwable): Unit = pending.synchronized {
+  private[client] def stop(
+      cause: ClientException.ConnectionFailure | ClientException.InvalidState
+  ): Unit = pending.synchronized {
     if (stopped.isEmpty) {
       stopped = Some(cause)
       pending.foreach(_.release())
@@ -84,10 +91,20 @@ final class EventQueue private[client] (val connection: ClientConnection)
       stopped.foreach(throw _)
       pending.removeHeadOption()
     }
-    next.map(_.decode())
+    next.map { entry =>
+      try entry.decode()
+      catch { case NonFatal(t) => throw connection.failDecode(t) }
+    }
   }
 
-  /** Reserve this queue for a single consumer until the session is closed. */
+  /** Reserve this queue for a single consumer until the session is closed.
+   *
+   *  @throws ClientException.InvalidState
+   *    if the queue or connection is closed or another dispatch session is
+   *    active on this queue.
+   *  @throws ClientException.ConnectionFailure
+   *    if the connection has failed.
+   */
   def openDispatch(): DispatchSession = {
     val session = new DispatchSession(this)
     connection.beginDispatch(this)
@@ -95,7 +112,14 @@ final class EventQueue private[client] (val connection: ClientConnection)
   }
 
   /** Collect native events, then dispatch this Scala queue until empty. The
-   *  dispatcher takes ownership of each event, including if it throws.
+   *  dispatcher takes ownership of each event, including if it throws. Its
+   *  exception propagates unchanged and the remaining events stay queued.
+   *
+   *  @throws ClientException.InvalidState
+   *    if the queue or connection is closed or another dispatch session is
+   *    active on this queue.
+   *  @throws ClientException.ConnectionFailure
+   *    if the connection has failed or collecting or decoding events fails.
    */
   def dispatchPending(dispatcher: Incoming => Unit): Int = {
     val session = openDispatch()
@@ -112,8 +136,22 @@ final class EventQueue private[client] (val connection: ClientConnection)
     } finally session.close()
   }
 
-  /** Also require this Scala queue to be empty before reserving a read. */
+  /** Also require this Scala queue to be empty before reserving a read.
+   *
+   *  @throws ClientException.InvalidState
+   *    if the queue or connection is closed.
+   *  @throws ClientException.ConnectionFailure
+   *    if the connection has failed or read preparation fails.
+   */
   def prepareRead(): Option[PreparedRead] = connection.prepareRead(this)
 
+  /** Close this queue after ending its dispatch session and destroying its
+   *  proxies.
+   *
+   *  @throws ClientException.InvalidArgument
+   *    if this is the connection's default queue.
+   *  @throws ClientException.InvalidState
+   *    if the queue still has live proxies or an active dispatch session.
+   */
   override def close(): Unit = connection.closeQueue(this)
 }

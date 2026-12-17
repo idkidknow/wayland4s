@@ -148,6 +148,23 @@ private[internal] object Platform extends PlatformAPI {
   def wlDisplayFlush(display: WlDisplay): Either[Int, Int] =
     displayCall(wl_display_flush_handle, display)
 
+  def wlDisplayGetError(display: WlDisplay): Int =
+    c.wl_display_get_error(display)
+
+  def wlDisplayGetProtocolError(
+      display: WlDisplay
+  ): (Option[String], Int, Int) =
+    withMemory { arena =>
+      val pointer = ValueLayout.ADDRESS.withTargetLayout(wl_interface.layout())
+      val interface = arena.allocate(pointer)
+      val id = arena.allocate(ValueLayout.JAVA_INT)
+      val code = c.wl_display_get_protocol_error(display, interface, id)
+      val ptr = interface.get(pointer, 0)
+      val name =
+        Option(nullable(ptr)).map(p => wl_interface.name(p).getString(0))
+      (name, id.get(ValueLayout.JAVA_INT, 0), code)
+    }
+
   private def displayCall(
       handle: MethodHandle,
       display: WlDisplay,
@@ -191,6 +208,9 @@ private[internal] object Platform extends PlatformAPI {
   def isWouldBlock(errno: Int): Boolean =
     errno == c.EAGAIN() || errno == c.EWOULDBLOCK()
 
+  def isBrokenPipe(errno: Int): Boolean = errno == c.EPIPE()
+  def isProtocolError(errno: Int): Boolean = errno == c.EPROTO()
+
   def wlDisplayCreateQueue(display: WlDisplay): Option[WlEventQueue] =
     Option(nullable(c.wl_display_create_queue(display)))
 
@@ -229,17 +249,13 @@ private[internal] object Platform extends PlatformAPI {
   def wlDisplayPrepareReadQueue(
       display: WlDisplay,
       queue: WlEventQueue,
-  ): Boolean = {
+  ): Either[Int, Int] = {
     val result = wl_display_prepare_read_queue_handle.invokeExact(
       Errno.buffer,
       display,
       queue,
     ): Int
-    val error = Errno.value
-    if (result == 0) true
-    else if (isWouldBlock(error)) false
-    else
-      throw new java.io.IOException(s"prepare_read_queue failed (errno=$error)")
+    if (result < 0) Left(Errno.value) else Right(result)
   }
   def wlDisplayGetFd(display: WlDisplay): Int =
     c.wl_display_get_fd(display)

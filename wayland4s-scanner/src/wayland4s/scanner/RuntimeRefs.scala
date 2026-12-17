@@ -16,6 +16,7 @@ private[scanner] object RuntimeRefs {
   val ProtocolMessage = ref(Core, "Message")
 
   val ClientEvent = ref(Client, "ClientEvent").tpe
+  val ClientException = ref(Client, "ClientException").term
   val ClientInterface = ref(Client, "ClientInterface").tpe
   val ClientRequests = ref(Client, "ClientRequests").term
   val CreationRequests = ref(Client, "CreationRequests").tpe

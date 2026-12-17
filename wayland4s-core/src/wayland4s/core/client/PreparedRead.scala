@@ -11,16 +11,30 @@ final class PreparedRead private[client] (
 ) extends AutoCloseable {
   private val pending = new AtomicBoolean(true)
 
-  /** Read from the socket into the native queue. */
+  /** Read from the socket into the native queue.
+   *
+   *  @throws ClientException.InvalidState
+   *    if this reservation was read or closed.
+   *  @throws ClientException.ConnectionFailure
+   *    if the connection has failed or reading events fails.
+   */
   def readInner(): Unit = consume(())
 
   /** Read from the socket and collect native events into the senders' Scala
    *  queues.
+   *
+   *  @throws ClientException.InvalidState
+   *    if this reservation was read or closed.
+   *  @throws ClientException.ConnectionFailure
+   *    if the connection has failed or reading or collecting events fails.
    */
   def read(): Unit = consume(connection.collectPending())
 
   private def consume(afterRead: => Unit): Unit = {
-    require(pending.getAndSet(false), "read reservation already consumed")
+    if (!pending.getAndSet(false))
+      throw new ClientException.InvalidState(
+        "read reservation already consumed"
+      )
     try {
       connection.readEvents()
       afterRead

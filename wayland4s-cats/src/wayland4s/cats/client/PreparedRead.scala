@@ -7,7 +7,6 @@ import wayland4s.cats.client.ClientConnection.TryFlushResult
 import wayland4s.cats.internal
 import wayland4s.core.client as Inner
 
-import java.io.IOException
 import scala.util.Try
 
 /** A single read reservation. After polling fd for input, call one read method
@@ -65,8 +64,7 @@ private[client] object PreparedRead {
       connection: ClientConnection[F]
   )(using F: Async[F]): F[TryFlushResult] =
     connection.tryFlush.flatMap {
-      case TryFlushResult.Err(errno) if !internal.isBrokenPipe(errno) =>
-        F.raiseError(new IOException(s"flush failed (errno=$errno)"))
+      case TryFlushResult.Err(cause) => F.raiseError(cause)
       case result => F.pure(result)
     }
 }

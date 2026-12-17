@@ -67,13 +67,18 @@ private[scanner] object ScalaSource {
     )
   }
 
-  def messageDoc(m: Message): Option[Tree.Comments] = {
+  def messageDoc(
+      m: Message,
+      tags: List[String] = Nil,
+  ): Option[Tree.Comments] = {
     val args = m.args.flatMap { a =>
       val text = docText(a.description, a.summary)
       Option.when(text.nonEmpty)(s"${a.name.value}: $text")
     }
     documentation(
-      (docText(m.description) +: args).filter(_.nonEmpty).mkString("\n"),
+      ((docText(m.description) +: args) ++ tags)
+        .filter(_.nonEmpty)
+        .mkString("\n"),
       m.since.filter(_.value > 1),
     )
   }

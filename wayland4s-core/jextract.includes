@@ -7,6 +7,8 @@
 --include-function wl_display_connect
 --include-function wl_display_disconnect
 --include-function wl_display_flush
+--include-function wl_display_get_error
+--include-function wl_display_get_protocol_error
 
 --include-function wl_proxy_get_id
 --include-function wl_proxy_get_version
@@ -18,6 +20,8 @@
 
 --include-constant EAGAIN
 --include-constant EWOULDBLOCK
+--include-constant EPIPE
+--include-constant EPROTO
 
 --include-function wl_display_create_queue
 --include-function wl_event_queue_destroy

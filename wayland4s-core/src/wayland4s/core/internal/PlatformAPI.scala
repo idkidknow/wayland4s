@@ -93,6 +93,8 @@ private[internal] trait PlatformAPI {
   def wlDisplayConnect(name: CString | Null): Option[WlDisplay]
   def wlDisplayDisconnect(display: WlDisplay): Unit
   def wlDisplayFlush(display: WlDisplay): Either[Int, Int]
+  def wlDisplayGetError(display: WlDisplay): Int
+  def wlDisplayGetProtocolError(display: WlDisplay): (Option[String], Int, Int)
 
   def wlProxyGetId(proxy: WlProxy): Int
   def wlProxyGetVersion(proxy: WlProxy): Int
@@ -110,6 +112,8 @@ private[internal] trait PlatformAPI {
   ): Either[Int, WlProxy | Null]
 
   def isWouldBlock(errno: Int): Boolean
+  def isBrokenPipe(errno: Int): Boolean
+  def isProtocolError(errno: Int): Boolean
 
   def wlDisplayCreateQueue(display: WlDisplay): Option[WlEventQueue]
   def wlEventQueueDestroy(queue: WlEventQueue): Unit
@@ -125,7 +129,7 @@ private[internal] trait PlatformAPI {
   def wlDisplayPrepareReadQueue(
       display: WlDisplay,
       queue: WlEventQueue,
-  ): Boolean
+  ): Either[Int, Int]
   def wlDisplayGetFd(display: WlDisplay): Int
   def wlDisplayCancelRead(display: WlDisplay): Unit
   def wlDisplayReadEvents(display: WlDisplay): Either[Int, Int]

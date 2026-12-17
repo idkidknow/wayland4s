@@ -111,6 +111,7 @@ private[scanner] object ScalaNames {
     "Interface",
     "Incoming",
     "ClientConnection",
+    "ClientException",
     "DispatchSession",
     "PreparedRead",
     "Nothing",

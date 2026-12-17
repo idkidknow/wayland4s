@@ -8,9 +8,15 @@ final class DispatchSession private[client] (queue: EventQueue)
   /** Take ownership of the next collected event, or None if the queue is empty.
    *  Forward it, handle its file descriptors, or discard the whole event.
    *  Delivered events can outlive the session.
+   *
+   *  @throws ClientException.InvalidState
+   *    if this session is closed.
+   *  @throws ClientException.ConnectionFailure
+   *    if the connection has failed or the next event cannot be decoded.
    */
   def next(): Option[Incoming] = synchronized {
-    if (!open) throw new IllegalStateException("dispatch session is closed")
+    if (!open)
+      throw new ClientException.InvalidState("dispatch session is closed")
     queue.nextPending()
   }
 

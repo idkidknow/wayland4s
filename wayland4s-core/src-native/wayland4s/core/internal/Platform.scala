@@ -7,6 +7,8 @@ import java.nio.charset.StandardCharsets.UTF_8
 import scala.scalanative.libc.stdlib
 import scala.scalanative.libc.string.memcpy
 import scala.scalanative.posix.errno.EAGAIN
+import scala.scalanative.posix.errno.EPIPE
+import scala.scalanative.posix.errno.EPROTO
 import scala.scalanative.posix.errno.EWOULDBLOCK
 import scala.scalanative.posix.errno.errno
 import scala.scalanative.unsafe.*
@@ -164,6 +166,19 @@ private[internal] object Platform extends PlatformAPI {
     if (result < 0) Left(errno) else Right(result)
   }
 
+  def wlDisplayGetError(display: WlDisplay): Int =
+    wl.wl_display_get_error(display)
+
+  def wlDisplayGetProtocolError(
+      display: WlDisplay
+  ): (Option[String], Int, Int) = {
+    val interface = stackalloc[Ptr[wl_interface]]()
+    val id = stackalloc[CUnsignedInt]()
+    val code = wl.wl_display_get_protocol_error(display, interface, id)
+    val name = Option(!interface).map(p => fromCString((!p).name, UTF_8))
+    (name, (!id).toInt, code.toInt)
+  }
+
   def wlProxyGetId(proxy: WlProxy): Int =
     wl.wl_proxy_get_id(cast(proxy)).toInt
   def wlProxyGetVersion(proxy: WlProxy): Int =
@@ -192,6 +207,9 @@ private[internal] object Platform extends PlatformAPI {
   def isWouldBlock(errno: Int): Boolean =
     errno == EAGAIN || errno == EWOULDBLOCK
 
+  def isBrokenPipe(n: Int): Boolean = n == EPIPE
+  def isProtocolError(n: Int): Boolean = n == EPROTO
+
   def wlDisplayCreateQueue(display: WlDisplay): Option[WlEventQueue] =
     Option(wl.wl_display_create_queue(display))
 
@@ -218,13 +236,9 @@ private[internal] object Platform extends PlatformAPI {
   def wlDisplayPrepareReadQueue(
       display: WlDisplay,
       queue: WlEventQueue,
-  ): Boolean = {
+  ): Either[Int, Int] = {
     val result = wl.wl_display_prepare_read_queue(display, queue)
-    val error = errno
-    if (result == 0) true
-    else if (isWouldBlock(error)) false
-    else
-      throw new java.io.IOException(s"prepare_read_queue failed (errno=$error)")
+    if (result < 0) Left(errno) else Right(result)
   }
   def wlDisplayGetFd(display: WlDisplay): Int =
     wl.wl_display_get_fd(display)
