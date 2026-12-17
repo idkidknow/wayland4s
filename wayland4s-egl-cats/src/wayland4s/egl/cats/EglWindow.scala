@@ -10,17 +10,16 @@ final class EglWindow[F[_]] private (val toInner: Inner.EglWindow)(using
     F: Sync[F]
 ) {
 
-  /** Borrow the native `wl_egl_window *`. */
+  /** Borrow the native `wl_egl_window *` within the resource scope. */
   def unsafeAddress: F[Long] = F.delay(toInner.unsafeAddress)
 
-  /** Resize to positive dimensions. For `wl_surface` version 5 or later, prefer
-   *  `wl_surface.offset`. When using that request, both `dx` and `dy` must be
-   *  zero.
+  /** Supply positive dimensions. For `wl_surface` version 5 or later, prefer
+   *  `wl_surface.offset`. When using it, leave `dx` and `dy` at zero.
    */
   def resize(width: Int, height: Int, dx: Int = 0, dy: Int = 0): F[Unit] =
     F.delay(toInner.resize(width, height, dx, dy))
 
-  /** Query the dimensions of the attached buffer. */
+  /** Dimensions of the attached buffer. */
   def attachedSize: F[(width: Int, height: Int)] = F.delay(toInner.attachedSize)
 }
 
@@ -32,8 +31,8 @@ object EglWindow {
       .fromAutoCloseable(Sync[F].delay(acquire))
       .map(new EglWindow[F](_))
 
-  /** Each acquisition borrows a live surface and creates a new window. Keep the
-   *  surface and its connection alive throughout the resource scope.
+  /** Supply positive dimensions. Keep the surface and its connection alive
+   *  throughout each window's resource scope.
    */
   def create[F[_]: Sync](
       surface: Proxy[F, WlSurface],
@@ -42,8 +41,8 @@ object EglWindow {
   ): Resource[F, EglWindow[F]] =
     resource(Inner.EglWindow.create(surface.toInner, width, height))
 
-  /** Borrow a native `wl_surface *` from the same libwayland. Keep the pointer
-   *  and its display valid throughout each resource scope.
+  /** Supply positive dimensions and a `wl_surface *` from the same libwayland.
+   *  Keep the surface and display alive throughout each resource scope.
    */
   def unsafeCreate[F[_]: Sync](
       surfaceAddress: Long,

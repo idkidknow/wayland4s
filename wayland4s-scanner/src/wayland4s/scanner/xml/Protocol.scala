@@ -13,9 +13,7 @@ final case class Protocol(
 )
 object Protocol extends Element[Protocol]("protocol") {
 
-  /** Decode the root element after ProtocolXML has checked the document against
-   *  wayland.dtd.
-   */
+  // Assumes the document already passed DTD validation.
   protected def decoder: Decoder[Protocol] =
     (
       Name.required,

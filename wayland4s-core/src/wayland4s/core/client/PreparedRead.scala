@@ -2,12 +2,9 @@ package wayland4s.core.client
 
 import java.util.concurrent.atomic.AtomicBoolean
 
-/** One libwayland read reservation. Borrow fd to poll the display until this
- *  reservation is read or closed. The display owns the descriptor.
- *
- *  If another thread can fail the connection, use
- *  [[ClientConnection.pollFailure]] to wake the event loop even if the display
- *  stays idle. Close the reservation if the wait ends without a read.
+/** Poll the borrowed `fd` until you read or close this reservation. Close
+ *  unused reservations promptly so other readers can proceed. For a shared
+ *  connection, also watch [[ClientConnection.pollFailure]].
  */
 final class PreparedRead private[client] (
     val fd: Int,
@@ -15,7 +12,8 @@ final class PreparedRead private[client] (
 ) extends AutoCloseable {
   private val pending = new AtomicBoolean(true)
 
-  /** Read from the socket into the native queue.
+  /** Read into the native queue. Call [[ClientConnection.collectPending]]
+   *  separately to route events to Scala queues.
    *
    *  @throws ClientException.InvalidState
    *    if this reservation was read or closed.
@@ -24,8 +22,7 @@ final class PreparedRead private[client] (
    */
   def readInner(): Unit = consume(())
 
-  /** Read from the socket and collect native events into the senders' Scala
-   *  queues.
+  /** Read and route events to their senders' Scala queues.
    *
    *  @throws ClientException.InvalidState
    *    if this reservation was read or closed.

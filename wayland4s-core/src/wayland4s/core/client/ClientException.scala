@@ -1,21 +1,18 @@
 package wayland4s.core.client
 
-/** Errors reported by the client API. */
 sealed trait ClientException extends Exception
 
 object ClientException {
 
-  /** The caller supplied an invalid argument. */
   final class InvalidArgument(message: String)
       extends IllegalArgumentException(message)
       with ClientException
 
-  /** The operation is invalid in the current state of a client resource. */
   final class InvalidState(message: String)
       extends IllegalStateException(message)
       with ClientException
 
-  /** A single operation failed. Some native calls do not report an errno. */
+  /** The failure is local to one operation. Native calls may omit `errno`. */
   final class OperationFailed(
       val operation: String,
       val errno: Option[Int] = None,
@@ -32,8 +29,8 @@ object ClientException {
       extends Exception(s"Wayland display failed (errno=$errno)")
       with ConnectionFailure
 
-  /** Protocol error reported by libwayland. The object may already be gone.
-   *  Both objectId and code hold unsigned 32-bit values.
+  /** The object may already be gone. Interpret `objectId` and `code` as
+   *  unsigned 32-bit values.
    */
   final class ProtocolError(
       val interface: Option[String],

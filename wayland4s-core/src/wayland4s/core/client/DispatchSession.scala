@@ -5,9 +5,9 @@ final class DispatchSession private[client] (queue: EventQueue)
     extends AutoCloseable {
   private var open = true
 
-  /** Take ownership of the next collected event, or None if the queue is empty.
-   *  Forward it, handle its file descriptors, or discard the whole event.
-   *  Delivered events can outlive the session.
+  /** Take the next delivery or return `None` if empty. The caller owns the
+   *  delivery even after the session closes. Use [[Incoming.discard]] to close
+   *  its file descriptors.
    *
    *  @throws ClientException.InvalidState
    *    if this session is closed.

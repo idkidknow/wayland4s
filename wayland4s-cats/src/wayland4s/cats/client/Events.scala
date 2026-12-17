@@ -2,9 +2,7 @@ package wayland4s.cats.client
 
 import cats.effect.kernel.Poll
 
-/** A pure event selector, usable both as a pattern and as a handler builder.
- *  Matching does not take ownership of any event field.
- */
+/** Matching leaves ownership of all fields with the event. */
 final class Events[F[_], E] private[client] (
     extract: Incoming[F] => Option[E]
 ) {
@@ -21,13 +19,11 @@ final class Events[F[_], E] private[client] (
     )
   }
 
-  /** Start masked. Use poll to restore cancellation around interruptible work.
-   */
+  /** Start masked. Use `poll` to restore the caller's cancellation state. */
   def handleMasked(f: Poll[F] => E => F[Unit]): Handler[F] =
     new Handler(in => extract(in).map(e => poll => f(poll)(e)))
 
-  /** Start masked. Use poll to restore cancellation around interruptible work.
-   */
+  /** Like [[handleMasked]], leaving unmatched cases for the next handler. */
   def collectMasked(f: PartialFunction[E, Poll[F] => F[Unit]]): Handler[F] = {
     val select = f.lift
     new Handler(in => extract(in).flatMap(select))

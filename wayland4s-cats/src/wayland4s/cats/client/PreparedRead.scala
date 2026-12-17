@@ -8,18 +8,33 @@ import wayland4s.core.client as Inner
 
 import scala.util.Try
 
-/** A single read reservation. After polling fd for input, call one read method
- *  at most once. Release the reservation before running application handlers.
+/** Poll the borrowed `fd` for input, then read at most once. Leave the resource
+ *  scope before running handlers. Release cancels an unused read.
  */
 final class PreparedRead[F[_]] private (inner: Inner.PreparedRead)(using
     F: Async[F]
 ) {
   val fd: Int = inner.fd
 
-  /** Read into the native queue. Call collectPending separately. */
+  /** Read into the native queue. Call [[ClientConnection.collectPending]]
+   *  separately to route events to Scala queues.
+   *
+   *  The effect can fail with
+   *    - [[wayland4s.core.client.ClientException.InvalidState]] if this
+   *      reservation was read or closed.
+   *    - [[wayland4s.core.client.ClientException.ConnectionFailure]] if the
+   *      connection has failed or reading events fails.
+   */
   def readInner: F[Unit] = F.blocking(inner.readInner())
 
-  /** Read and collect events into the senders' Scala queues. */
+  /** Read and route events to their senders' Scala queues.
+   *
+   *  The effect can fail with
+   *    - [[wayland4s.core.client.ClientException.InvalidState]] if this
+   *      reservation was read or closed.
+   *    - [[wayland4s.core.client.ClientException.ConnectionFailure]] if the
+   *      connection has failed or reading or collecting events fails.
+   */
   def read: F[Unit] = F.blocking(inner.read())
 
   private[client] def awaitReadable(connection: ClientConnection[F]): F[Unit] =

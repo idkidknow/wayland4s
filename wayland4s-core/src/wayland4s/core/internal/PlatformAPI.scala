@@ -16,9 +16,8 @@ private[internal] trait PlatformAPI {
   /** `struct wl_message *` */
   type WlMessage <: AnyRef
 
-  /** `union wl_argument *`. An event callback borrows the array and the storage
-   *  behind its string and array entries. A received fd transfers ownership of
-   *  the descriptor to the receiver.
+  /** The callback borrows the `union wl_argument *` and its string and array
+   *  storage. It owns all received file descriptors.
    */
   type WlArgumentArray <: AnyRef
 
@@ -46,18 +45,10 @@ private[internal] trait PlatformAPI {
     def setArray(index: Int, value: WlArray): Unit
     def setFd(index: Int, value: Int): Unit
 
-    /** Read a scalar by value. */
     def argumentInt(index: Int): Int
-
-    /** Copy a borrowed UTF-8 string into a Scala string. */
     def argumentString(index: Int): String | Null
-
-    /** Copy a borrowed wl_array into a byte array. */
     def argumentArray(index: Int): Array[Byte]
-
-    /** Take the received descriptor. */
     def argumentFd(index: Int): Int
-
     def argumentObject(index: Int): WlProxy | Null
   }
 
@@ -70,9 +61,7 @@ private[internal] trait PlatformAPI {
     def utf8(value: String | Null): CString | Null
   }
 
-  /** Long-lived allocations. The owner must retain the allocator while its
-   *  memory is in use.
-   */
+  /** Retain the allocator as long as its native memory is in use. */
   def autoAllocator(owner: AnyRef): Allocator
 
   /** Allocations are scoped to this call and its thread. */
@@ -102,9 +91,7 @@ private[internal] trait PlatformAPI {
   /** Return errno on failure or the number of entries with nonzero revents. */
   def poll(fds: PollFdArray, count: Int, timeoutMs: Int): Either[Int, Int]
 
-  /** A unique implementation pointer for a connection and the action that frees
-   *  it.
-   */
+  /** Each connection needs a distinct marker for the shared dispatcher. */
   def allocateDispatcherMarker(): (Address, () => Unit)
 
   def fromAddress(address: Long): Address | Null
@@ -157,7 +144,6 @@ private[internal] trait PlatformAPI {
   def wlDisplayCancelRead(display: WlDisplay): Unit
   def wlDisplayReadEvents(display: WlDisplay): Either[Int, Int]
 
-  /** wl_proxy_add_dispatcher with shared dispatcher C function. */
   def installDispatcher(
       proxy: WlProxy,
       marker: Address,

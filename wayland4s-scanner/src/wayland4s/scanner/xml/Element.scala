@@ -8,9 +8,7 @@ import wayland4s.scanner.ParseError
 
 private[xml] type Parsed[A] = Either[ParseError, A]
 
-/** Attributes are read from the current element. Child decoders consume its
- *  element children from left to right in DTD order.
- */
+// Child decoders must consume elements in DTD order.
 private[xml] final case class Cursor(parent: Elem, remaining: Vector[Elem])
 private[xml] type Decoder[A] = StateT[Parsed, Cursor, A]
 

@@ -5,7 +5,7 @@ import wayland4s.core.internal.*
 
 import scala.annotation.tailrec
 
-/** One interruptible poll of the display. */
+// The control fd stays readable after a wakeup. Use a fresh one per wait.
 private[wayland4s] final class SocketPoll(fd: Int, watchWritable: Boolean)
     extends Waker
     with AutoCloseable {
@@ -36,6 +36,7 @@ private[wayland4s] final class SocketPoll(fd: Int, watchWritable: Boolean)
       (fds.revents(0) & (POLLIN | POLLERR | POLLHUP | POLLNVAL)) != 0
     }
 
+  // A late wakeup must not write to a descriptor reused after close.
   def wake(): Unit = synchronized {
     if (open) retryInterrupted("eventfd_write")(eventFdWrite(control, 1L))
   }

@@ -7,11 +7,9 @@ import wayland4s.core.internal
 import scala.collection.mutable
 import scala.util.control.NonFatal
 
-/** A client binding and its event queues.
- *
- *  A [[ClientException.ConnectionFailure]] stops every queue. Subsequent
- *  protocol operations report that same failure until close. Local destruction
- *  and resource cleanup remain available.
+/** A [[ClientException.ConnectionFailure]] stops every queue. Protocol
+ *  operations report the first failure until close. Local cleanup remains
+ *  available.
  */
 final class ClientConnection private (
     displayPtr: internal.WlDisplay,
@@ -22,16 +20,13 @@ final class ClientConnection private (
 ) extends AutoCloseable {
   import ClientConnection.TryFlushResult
 
-  /** libwayland locks the display internally and unlocks it for each callback.
-   *  Nested Scala locks follow dispatchLock -> stateLock -> the event queue.
-   *  Only dispatchLock spans a C dispatch. User handlers run outside all three.
-   */
+  // Lock order is dispatchLock -> stateLock -> queue. Only dispatchLock may
+  // span native dispatch. Run handlers and wakers outside all three.
   private[client] object dispatchLock {
-    // A native dispatch can ready several queues. A waker may resume its
-    // event loop inline, so wake each affected group after releasing the locks.
+    // Waking a loop can reenter dispatch on this thread.
     private var deferred = Set.empty[Wakers]
 
-    /** The caller must hold the dispatch lock. */
+    // Requires dispatchLock.
     def wakeAfterUnlock(wakers: Wakers): Unit =
       deferred += wakers
 
@@ -49,43 +44,34 @@ final class ClientConnection private (
     }
   }
 
+  // Protects queue membership, active reads and dispatches, proxies and failure.
   private val stateLock = new Object
 
   val defaultQueue: EventQueue = new EventQueue(this)
   val display: Proxy[WlDisplay] = new Proxy(defaultQueue, WlDisplay, 0L)
 
-  /** Guarded by `stateLock` */
   private val queues = mutable.Set(defaultQueue)
-
-  /** Guarded by `stateLock` */
   private val activeDispatches = mutable.Set.empty[EventQueue]
-
-  /** Guarded by `stateLock` */
   private var preparedReads = 0
 
-  /** `ptr` identifies the object. Send requests through `receiver` so children
-   *  inherit our private native queue.
-   */
+  // For the display, receiver is a wrapper so children inherit our private
+  // queue. Use ptr for identity.
   private final case class ProxyEntry(
       handle: Proxy[?],
       ptr: internal.WlProxy,
       receiver: internal.WlProxy,
   )
 
-  /** A handle is live as long as it has an entry in this connection's table. */
+  // Queued events can retain handles after their entries are removed.
   private val knownProxies: mutable.LongMap[ProxyEntry] =
     mutable.LongMap(
       display.token -> ProxyEntry(display, displayPtr, displayWrapper)
     )
   private var lastToken: Long = display.token
 
-  /** Guarded by stateLock. Keep the first failure, including its original
-   *  cause.
-   */
   private var failure: Option[ConnectionFailure] = None
   private val failureWakers = new Wakers
 
-  // All Scala queues receive events from this one private libwayland queue.
   dispatcher.onEvent { (sender, opcode, message, args) =>
     try {
       stateLock.synchronized {
@@ -102,7 +88,7 @@ final class ClientConnection private (
     0
   }
 
-  /** The caller must hold stateLock. */
+  // Requires stateLock.
   private def resolve(p: Proxy[?]): ProxyEntry = {
     if (p.connection ne this)
       throw new InvalidArgument(
@@ -114,7 +100,6 @@ final class ClientConnection private (
     )
   }
 
-  /** The caller must hold stateLock. */
   private def writeWlArgumentArray(
       memory: internal.Allocator,
       args: Seq[RequestArg],
@@ -142,7 +127,7 @@ final class ClientConnection private (
     array
   }
 
-  /** The caller must hold stateLock. */
+  // Requires dispatchLock and stateLock. A send can fail the connection.
   private def marshal(
       target: ProxyEntry,
       opcode: Int,
@@ -193,13 +178,7 @@ final class ClientConnection private (
     }
   }
 
-  /** Take ownership of a new proxy from a request or event.
-   *
-   *  The caller must hold stateLock.
-   *
-   *  @throws IllegalStateException
-   *    if the dispatcher cannot be installed.
-   */
+  // Requires stateLock. Takes ownership of ptr even on failure.
   private[client] def register[I](
       ptr: internal.WlProxy,
       interface: ClientInterface[I],
@@ -220,7 +199,7 @@ final class ClientConnection private (
       throw t
   }
 
-  /** The caller must hold stateLock. */
+  // Requires stateLock.
   private[client] def recover(
       value: internal.WlProxy | Null
   ): ObjectRef[Proxy[?]] = {
@@ -229,8 +208,8 @@ final class ClientConnection private (
     // The bootstrap display uses libwayland's own listener and user_data.
     if (internal.addressOf(ptr) == internal.addressOf(displayPtr))
       return ObjectRef.Known(display)
-    // The closure pins the proxy only during dispatch. Copy a foreign ID
-    // here and interpret user_data as a token only for our own dispatcher.
+    // Foreign proxies are pinned only during dispatch. Only our dispatcher
+    // uses user_data as a token.
     if (
       internal.addressOf(internal.wlProxyGetListener(ptr)) !=
         internal.addressOf(dispatcher.marker)
@@ -292,8 +271,7 @@ final class ClientConnection private (
       args: Seq[RequestArg],
       queue: EventQueue,
   ): Proxy[J] = dispatchLock {
-    // A reply can arrive as soon as marshal returns. Install the dispatcher
-    // before another thread can dispatch that first event.
+    // Hold dispatchLock until the new proxy can receive its first event.
     stateLock.synchronized {
       checkQueue(queue)
       val entry = resolve(target)
@@ -305,8 +283,8 @@ final class ClientConnection private (
     }
   }
 
-  /** Try to flush buffered requests without waiting for the socket. All client
-   *  errors, including a failed or closed connection, are returned as Err.
+  /** Flush without waiting for the socket. `TryFlushResult.Err` carries all
+   *  client errors, including a closed or failed connection.
    */
   def tryFlush(): TryFlushResult = dispatchLock {
     stateLock.synchronized {
@@ -324,15 +302,13 @@ final class ClientConnection private (
     displayFailure() match {
       case Some(cause) => TryFlushResult.Err(cause)
       case None if internal.isWouldBlock(errno) => TryFlushResult.WouldBlock
-      // Keep reading after EPIPE to receive a pending wl_display.error.
       case None if internal.isBrokenPipe(errno) => TryFlushResult.BrokenPipe
       case None =>
         TryFlushResult.Err(new OperationFailed("wl_display_flush", Some(errno)))
     }
 
-  /** Borrow the display descriptor for readiness notification only. Use
-   *  [[pollFailure]] to interrupt a wait if another thread can fail the
-   *  connection while the socket is idle.
+  /** Borrow the display fd for polling only. Use [[pollFailure]] if other
+   *  threads share the connection.
    *
    *  @throws ClientException.InvalidState
    *    if the connection is closed.
@@ -344,9 +320,8 @@ final class ClientConnection private (
     internal.wlDisplayGetFd(displayPtr)
   }
 
-  /** Return the first connection failure or register a one-shot wakeup for
-   *  failure or close. Poll again when woken. A local decoding failure can stop
-   *  all queues without making the display descriptor readable.
+  /** Return the first failure or register a wakeup for failure or close. A
+   *  local decoding error can stop every queue while the socket stays idle.
    *
    *  @throws ClientException.InvalidState
    *    if the connection is closed.
@@ -360,14 +335,13 @@ final class ClientConnection private (
       }
     }
 
-  /** The caller must hold stateLock. */
+  // Requires stateLock.
   private def unavailable: Option[ConnectionFailure | InvalidState] =
     if (knownProxies.contains(display.token)) failure
     else Some(new InvalidState("connection is closed"))
 
   private def checkOpen(): Unit = unavailable.foreach(throw _)
 
-  /** The caller must hold stateLock. */
   private def checkQueue(queue: EventQueue): Unit = {
     checkOpen()
     if (queue.connection ne this)
@@ -375,7 +349,8 @@ final class ClientConnection private (
     if (!queues.contains(queue)) throw new InvalidState("queue is closed")
   }
 
-  /** Create a Scala queue for newly constructed proxies.
+  /** Use the new queue with [[Proxy.createOn]]. Release its proxies and
+   *  dispatch session before closing it.
    *
    *  @throws ClientException.InvalidState
    *    if the connection is closed.
@@ -389,7 +364,7 @@ final class ClientConnection private (
     queue
   }
 
-  /** Called under the dispatch lock, including from the native callback. */
+  // Requires dispatchLock, including in the native callback.
   private def fail(cause: ConnectionFailure): ConnectionFailure =
     stateLock.synchronized {
       failure.getOrElse {
@@ -403,7 +378,7 @@ final class ClientConnection private (
   private[client] def failDecode(cause: Throwable): ConnectionFailure =
     dispatchLock(fail(new BindingError(cause)))
 
-  /** Called under the dispatch lock while the display is live. */
+  // Requires dispatchLock and a live display.
   private def failDisplay(errno: Int): ConnectionFailure =
     if (internal.isProtocolError(errno)) {
       val (interface, id, code) = internal.wlDisplayGetProtocolError(displayPtr)
@@ -415,7 +390,8 @@ final class ClientConnection private (
     Option.when(errno != 0)(failDisplay(errno))
   }
 
-  /** Route events from our private native queue to the senders' Scala queues.
+  /** Route pending events to their senders' queues without reading the socket
+   *  or running handlers.
    *
    *  @throws ClientException.InvalidState
    *    if the connection is closed.
@@ -431,8 +407,8 @@ final class ClientConnection private (
     stateLock.synchronized(failure.foreach(throw _))
   }
 
-  /** Reserve a socket read only if the native queue and all supplied Scala
-   *  queues are empty. With no arguments, only the native queue matters.
+  /** Return `None` if the native queue or any supplied Scala queue has events.
+   *  Read or close each reservation before running handlers.
    *
    *  @throws ClientException.InvalidArgument
    *    if any queue belongs to another connection.
@@ -443,7 +419,7 @@ final class ClientConnection private (
    */
   def prepareRead(queues: EventQueue*): Option[PreparedRead] = {
     val selected = queues.toVector
-    // Keep events from moving into any selected queue until we reserve the read.
+    // A concurrent dispatch must not move an event between the two checks.
     dispatchLock {
       stateLock.synchronized {
         if (selected.isEmpty) checkOpen() else selected.foreach(checkQueue)
@@ -464,7 +440,7 @@ final class ClientConnection private (
   }
 
   private[client] def readEvents(): Unit = {
-    // A reservation predating a failure still needs to be consumed or canceled.
+    // Even after failure, other readers may be waiting on this reservation.
     stateLock.synchronized(failure).foreach { cause =>
       cancelRead()
       throw cause
@@ -509,9 +485,8 @@ final class ClientConnection private (
     }
   }
 
-  /** Release remaining proxies locally and disconnect only an owned display.
-   *  Send any required protocol destructors before closing a healthy
-   *  connection.
+  /** Release proxies locally and disconnect only an owned display. Send
+   *  required protocol destructors before closing a healthy connection.
    *
    *  @throws ClientException.InvalidState
    *    if any read or dispatch is outstanding.
@@ -573,10 +548,9 @@ object ClientConnection {
     }
   }
 
-  /** Create a binding with its own event queue and proxy table.
-   *
-   *  The host must supply a valid `wl_display *` from the same libwayland and
-   *  keep it alive until this connection closes. Only the host disconnects it.
+  /** Create a private queue on a borrowed `wl_display *` from the same
+   *  libwayland. The host keeps the display alive until this connection closes.
+   *  Only the host disconnects it.
    *
    *  @throws ClientException.InvalidArgument
    *    if the address is zero.
@@ -635,7 +609,6 @@ object ClientConnection {
     /** Read pending input to obtain any protocol error. */
     case BrokenPipe
 
-    /** A failed operation, a failed connection or a closed connection. */
     case Err(cause: OperationFailed | ConnectionFailure | InvalidState)
   }
 }

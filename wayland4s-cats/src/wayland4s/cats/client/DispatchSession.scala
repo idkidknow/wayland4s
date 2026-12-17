@@ -9,16 +9,22 @@ final class DispatchSession[F[_]] private[client] (
     inner: Inner.DispatchSession
 )(using F: Async[F]) {
 
-  /** False only when the queue was empty. An event is consumed even if it was
-   *  unmatched or its handler failed or was canceled.
+  /** Return `false` only for an empty queue. A miss, failure or cancellation
+   *  consumes the current event. Handler errors propagate unchanged and later
+   *  events stay queued.
+   *
+   *  The effect can fail with
+   *    - [[wayland4s.core.client.ClientException.InvalidState]] if this session
+   *      is closed.
+   *    - [[wayland4s.core.client.ClientException.ConnectionFailure]] if the
+   *      connection has failed or the next event cannot be decoded.
    */
   def dispatchNext(handler: Handler[F]): F[Boolean] =
     F.uncancelable { poll =>
       F.delay(inner.next()).flatMap {
         case None => F.pure(false)
         case Some(raw) =>
-          // Protect even view construction, guards and the handler's first
-          // application. Only the chosen handler may restore cancellation.
+          // Install cleanup before selection because a pattern guard can throw.
           val deliver = F.defer {
             handler.select(new Incoming(raw)) match {
               case Some(run) => run(poll)
@@ -29,7 +35,15 @@ final class DispatchSession[F[_]] private[client] (
       }
     }
 
-  /** Consume already collected events without reading the socket. */
+  /** Drain collected events without reading the socket. The count includes
+   *  unmatched events.
+   *
+   *  The effect can fail with
+   *    - [[wayland4s.core.client.ClientException.InvalidState]] if this session
+   *      is closed.
+   *    - [[wayland4s.core.client.ClientException.ConnectionFailure]] if the
+   *      connection has failed or an event cannot be decoded.
+   */
   def drain(handler: Handler[F]): F[Int] =
     F.tailRecM(0) { count =>
       dispatchNext(handler).map {

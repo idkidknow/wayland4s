@@ -4,9 +4,8 @@ import wayland4s.core.ProtocolInterface
 
 trait ClientInterface[I] extends ProtocolInterface {
 
-  /** Decode the captured arguments. On success the event owns the fd fields and
-   *  its discard method closes them. On failure the queue closes them. A
-   *  decoding exception during dispatch becomes the cause of a
+  /** The decoded event owns its file descriptors. If decoding throws during
+   *  dispatch, the queue closes them and wraps the cause in
    *  [[ClientException.BindingError]].
    *
    *  @throws ClientException.InvalidArgument

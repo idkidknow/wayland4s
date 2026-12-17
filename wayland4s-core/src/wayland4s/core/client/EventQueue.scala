@@ -6,25 +6,22 @@ import scala.collection.mutable
 import scala.util.Using
 import scala.util.control.NonFatal
 
-/** Events for the proxies assigned to this queue, in native dispatch order.
- *
- *  Destroying a sender leaves its collected events in the queue, including
- *  those that introduce new proxies.
+/** Events retain native dispatch order within a queue. Destroying a sender
+ *  leaves its collected events queued, including those that create proxies.
  */
 final class EventQueue private[client] (val connection: ClientConnection)
     extends AutoCloseable {
 
   private val pending = mutable.ArrayDeque.empty[PendingEvent[?]]
 
-  /** Guarded by `pending`. */
+  // The pending lock guards both the queue and its terminal state.
   private var stopped: Option[
     ClientException.ConnectionFailure | ClientException.InvalidState
   ] = None
   private val pendingWakers = new Wakers
 
-  /** Check for collected events without consuming one. If the queue is empty,
-   *  register a one-shot wakeup for new events or queue termination. Poll again
-   *  when woken.
+  /** Check for events without consuming one. If empty, register for arrivals,
+   *  failure or close. Another consumer may drain the queue before you repoll.
    *
    *  @throws ClientException.InvalidState
    *    if the queue or connection is closed.
@@ -73,11 +70,10 @@ final class EventQueue private[client] (val connection: ClientConnection)
     }
   }
 
-  /** Reserve this queue for a single consumer until the session is closed.
+  /** Reserve exclusive dispatch until the session closes.
    *
    *  @throws ClientException.InvalidState
-   *    if the queue or connection is closed or another dispatch session is
-   *    active on this queue.
+   *    if the queue or connection is closed or dispatch is already active.
    *  @throws ClientException.ConnectionFailure
    *    if the connection has failed.
    */
@@ -87,13 +83,12 @@ final class EventQueue private[client] (val connection: ClientConnection)
     session
   }
 
-  /** Collect native events, then dispatch this Scala queue until empty. The
-   *  dispatcher takes ownership of each event, including if it throws. Its
-   *  exception propagates unchanged and the remaining events stay queued.
+  /** Collect and drain pending events without reading or flushing the socket.
+   *  The dispatcher owns each delivery even if it throws. Its exception
+   *  propagates unchanged and later events stay queued.
    *
    *  @throws ClientException.InvalidState
-   *    if the queue or connection is closed or another dispatch session is
-   *    active on this queue.
+   *    if the queue or connection is closed or dispatch is already active.
    *  @throws ClientException.ConnectionFailure
    *    if the connection has failed or collecting or decoding events fails.
    */
@@ -113,8 +108,6 @@ final class EventQueue private[client] (val connection: ClientConnection)
     var readable = false
     while (!readable) {
       val watchWritable = flush() == TryFlushResult.WouldBlock
-      // Another thread can fail the connection without any socket activity.
-      // Subscribe before blocking, then recheck after a wakeup.
       readable = Using.resource(new SocketPoll(fd, watchWritable)) { poll =>
         connection.pollFailure(poll) match {
           case Readiness.Ready(cause) => throw cause
@@ -137,16 +130,14 @@ final class EventQueue private[client] (val connection: ClientConnection)
         }
     }
 
-  /** Dispatch pending events or block the calling thread for one read. Input
-   *  for other queues alone may result in a count of zero. The dispatcher owns
-   *  each event and its exceptions propagate unchanged as in
+  /** Dispatch pending events or block for one read. The count can be zero when
+   *  only other queues receive events. Ownership and handler errors follow
    *  [[dispatchPending]].
    *
    *  @throws ClientException.InvalidState
-   *    if the queue or connection is closed or the queue is already
-   *    dispatching.
+   *    if the queue or connection is closed or dispatch is already active.
    *  @throws ClientException.OperationFailed
-   *    if flushing or waiting for socket readiness fails.
+   *    if flushing or polling fails.
    *  @throws ClientException.ConnectionFailure
    *    if the connection has failed or fails during dispatch.
    */
@@ -163,15 +154,14 @@ final class EventQueue private[client] (val connection: ClientConnection)
       }
     }
 
-  /** Dispatch this queue until the server replies to a sync request. If the
-   *  dispatcher throws, its exception propagates unchanged.
+  /** Dispatch until the server replies to a sync request, then drain this queue
+   *  once more. The reply stays private. Ownership and handler errors follow
+   *  [[dispatchPending]].
    *
    *  @throws ClientException.InvalidState
-   *    if the queue or connection is closed or the queue is already
-   *    dispatching.
+   *    if the queue or connection is closed or dispatch is already active.
    *  @throws ClientException.OperationFailed
-   *    if creating the callback, flushing or waiting for socket readiness
-   *    fails.
+   *    if creating the sync callback, flushing or polling fails.
    *  @throws ClientException.ConnectionFailure
    *    if the connection has failed or fails during the roundtrip.
    */
@@ -181,9 +171,9 @@ final class EventQueue private[client] (val connection: ClientConnection)
         val callback = connection.display.createOn(replies).sync()
         try {
           connection.collectPending()
-          // Only wl_callback.done can arrive on the private queue.
           while (!replies.hasPending) {
             session.drain(dispatcher)
+            // Another reader can collect the reply between the check and sleep.
             readOrCollect(connection.prepareRead(this, replies))
           }
           // The same read may have collected user events before the reply.
@@ -192,7 +182,7 @@ final class EventQueue private[client] (val connection: ClientConnection)
         } finally callback.destroyLocal()
     }
 
-  /** Also require this Scala queue to be empty before reserving a read.
+  /** Return `None` if this queue or the native queue has pending events.
    *
    *  @throws ClientException.InvalidState
    *    if the queue or connection is closed.
@@ -201,8 +191,7 @@ final class EventQueue private[client] (val connection: ClientConnection)
    */
   def prepareRead(): Option[PreparedRead] = connection.prepareRead(this)
 
-  /** Close this queue after ending its dispatch session and destroying its
-   *  proxies.
+  /** Closing the queue discards pending events and closes their descriptors.
    *
    *  @throws ClientException.InvalidArgument
    *    if this is the connection's default queue.

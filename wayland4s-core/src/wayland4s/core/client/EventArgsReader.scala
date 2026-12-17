@@ -1,8 +1,6 @@
 package wayland4s.core.client
 
-/** The arguments copied by the native dispatcher, indexed by wire position.
- *
- *  Callers must match the index, accessor, and type to the event signature.
+/** Match each index, accessor and type to the event's wire signature.
  */
 final class EventArgsReader private[client] (args: Array[EventArg]) {
   def int(index: Int): Int = args(index).asInstanceOf[EventArg.Bits].value

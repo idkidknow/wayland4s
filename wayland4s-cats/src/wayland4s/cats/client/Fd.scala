@@ -4,16 +4,25 @@ import cats.effect.Resource
 import cats.effect.Sync
 import wayland4s.core.client as Inner
 
-/** A descriptor borrowed for one event delivery. The dispatcher closes all
- *  descriptors still owned by the event when the handler exits.
+/** The dispatcher closes this descriptor when the handler exits unless [[take]]
+ *  has transferred ownership.
  */
 final class Fd[F[_]] private (inner: Inner.Fd)(using F: Sync[F]) {
 
-  /** Keep the number within the callback. Do not race a borrow with take. */
+  /** Keep the fd within the callback and finish using it before [[take]].
+   *
+   *  The effect can fail with
+   *    - [[wayland4s.core.client.ClientException.InvalidState]] if the
+   *      descriptor was closed or transferred.
+   */
   def use[A](f: Int => F[A]): F[A] = F.flatMap(F.delay(inner.value))(f)
 
-  /** Acquire during delivery to transfer ownership to this resource. All
-   *  aliases of the original descriptor become invalid on acquisition.
+  /** Acquire during delivery to transfer ownership to the resource. Acquisition
+   *  invalidates all aliases of the original handle.
+   *
+   *  Acquisition can fail with
+   *    - [[wayland4s.core.client.ClientException.InvalidState]] if the
+   *      descriptor was closed or transferred.
    */
   def take: Resource[F, Int] =
     Resource
@@ -23,6 +32,6 @@ final class Fd[F[_]] private (inner: Inner.Fd)(using F: Sync[F]) {
 
 object Fd {
 
-  /** Borrow a field of the original event without moving it. */
+  /** The original event retains ownership. */
   def fromInner[F[_]: Sync](fd: Inner.Fd): Fd[F] = new Fd(fd)
 }

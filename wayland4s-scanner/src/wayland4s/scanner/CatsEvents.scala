@@ -50,8 +50,7 @@ private[scanner] object CatsEvents {
         q"protected def view[F[_]: _root_.cats.effect.Async](__raw: $raw): Event[F] = __raw",
       )
     else {
-      // Keep data-only cases in the union so matches remain exhaustive without
-      // wrapping or copying those values.
+      // Include the original data-only cases to keep matches exhaustive.
       val members = i.events.flatMap { e =>
         val mods = deprecated(e.message.xml.deprecatedSince)
         if (!hasHandles(e)) alias(QualifiedName(family.term, e.name), mods)

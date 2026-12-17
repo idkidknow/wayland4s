@@ -60,6 +60,7 @@ private[scanner] object RequestMethod {
       Option.when(params.nonEmpty)(params).toList,
       body,
       List(mod"@_root_.scala.annotation.targetName($targetName)"),
+      tags = requestErrors(request, suspended = true),
     )
   }
 
@@ -89,7 +90,10 @@ private[scanner] object RequestMethod {
     }
   }
 
-  private def requestErrors(request: ClientRequest): List[String] = {
+  private def requestErrors(
+      request: ClientRequest,
+      suspended: Boolean = false,
+  ): List[String] = {
     val m = request.message
     val creates = request.constructor.isDefined
     val invalid = List(
@@ -108,18 +112,28 @@ private[scanner] object RequestMethod {
     ).flatten
     val closed = if (creates) "connection or queue" else "connection"
     val error = ClientException.syntax.stripPrefix("_root_.")
+    def entry(kind: String, reason: String): String =
+      if (suspended) s"  - [[$error.$kind]] if $reason."
+      else s"@throws $error.$kind if $reason."
     List(
+      Option.when(suspended)(
+        if (creates) "\nAcquisition can fail with"
+        else "\nThe effect can fail with"
+      ),
       Option.when(invalid.nonEmpty)(
-        s"@throws $error.InvalidArgument if ${invalid.mkString(" or ")}."
+        entry("InvalidArgument", invalid.mkString(" or "))
       ),
       Some(
-        s"@throws $error.InvalidState if a proxy was destroyed or the $closed is closed."
+        entry("InvalidState", s"a proxy was destroyed or the $closed is closed")
       ),
       Option.when(creates)(
-        s"@throws $error.OperationFailed if libwayland cannot create the proxy."
+        entry("OperationFailed", "libwayland cannot create the proxy")
       ),
       Some(
-        s"@throws $error.ConnectionFailure if the connection has failed or fails during the request."
+        entry(
+          "ConnectionFailure",
+          "the connection has failed or fails during the request",
+        )
       ),
     ).flatten
   }

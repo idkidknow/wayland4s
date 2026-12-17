@@ -71,7 +71,6 @@ object Triangle extends IOApp.Simple {
         xdg.ackConfigure(serial) *> state.update(_.configure)
     }
 
-    // Consume one redraw per dispatch batch. Close takes precedence.
     val dispatch =
       queue.dispatch(handler) *> state.getAndUpdate(_.copy(redraw = false))
     val nextSize: IO[Option[Size]] = dispatch

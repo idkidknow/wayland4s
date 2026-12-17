@@ -78,8 +78,6 @@ private[scanner] object ScalaNames {
     "createOn",
   )
 
-  // global_remove -> globalRemove
-  // to_string -> toString_
   private val eventMembers = inherited + "discard"
   def argumentName(name: xml.Name, message: xml.Message): Checked[Term.Name] =
     message match {
@@ -134,9 +132,6 @@ private[scanner] object ScalaNames {
     "IllegalStateException",
     "ProtocolInterface",
   )
-  // wl_output -> WlOutput
-  // 42 -> _42
-  // message -> ProtocolMessage
   def typ(name: xml.Name): Checked[Type.Name] =
     stem(name).map { n =>
       Type.Name(if (reservedTypes(n)) "Protocol" + n else identifier(n))

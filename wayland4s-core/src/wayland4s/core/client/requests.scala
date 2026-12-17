@@ -1,14 +1,11 @@
 package wayland4s.core.client
 
-/** Low-level entry points for scanner-generated request methods. The caller
- *  must supply the target interface's request opcode and its arguments in wire
- *  order, with the types and nullability from the protocol signature. Use
- *  `construct` for a `new_id`, passing its interface and, for a dynamic
- *  `new_id`, the same version encoded in the arguments.
+/** Supply the target's request opcode and arguments in wire order. Types and
+ *  nullability must match the protocol signature.
  */
 object ClientRequests {
 
-  /** Send a request that does not create an object.
+  /** Send a request without a `new_id` argument.
    *
    *  @throws ClientException.InvalidArgument
    *    for an unknown opcode, an unsupported request version, a foreign proxy,
@@ -16,8 +13,7 @@ object ClientRequests {
    *  @throws ClientException.InvalidState
    *    if the connection is closed or a proxy was destroyed.
    *  @throws ClientException.ConnectionFailure
-   *    if the connection has failed or libwayland reports a fatal error while
-   *    sending the request.
+   *    if the connection has failed or fails during the request.
    */
   def send[I](
       target: Proxy[I],
@@ -26,7 +22,8 @@ object ClientRequests {
   ): Unit =
     target.connection.send(target, opcode, args)
 
-  /** Send a constructor request and register its new proxy.
+  /** Supply the interface of the `new_id`. For a dynamic `new_id`, pass the
+   *  same version here and in the wire arguments.
    *
    *  @throws ClientException.InvalidArgument
    *    for an unknown opcode, an unsupported request or bind version, a foreign

@@ -2,35 +2,32 @@ package wayland4s.core.client
 
 import scala.util.control.NonFatal
 
-/** The result of checking a condition and registering for a wakeup if needed.
- */
+/** A poll checks the condition and, if needed, registers a waker atomically. */
 enum Readiness[+A] {
 
   /** The condition held when checked. No waker was registered. */
   case Ready(value: A)
 
-  /** Poll again after the waker fires. A wakeup may arrive before this result
-   *  is returned, and the next poll may return Waiting again.
-   *
-   *  Close the registration if you stop waiting. This removes only this
-   *  registration. A wakeup already selected for delivery can still run.
+  /** Poll again on wakeup. The next poll may still return `Waiting`. Close this
+   *  registration to stop waiting. A wakeup already selected for delivery can
+   *  still run.
    */
   case Waiting(registration: AutoCloseable)
 }
 
-/** Ask an event loop to poll again. Each registration wakes at most once. The
- *  loop must remember a wakeup that arrives before it starts waiting.
- *
- *  Called inline outside the connection and queue locks. Return promptly.
- *  Non-fatal exceptions are reported to stderr so other wakers still run.
+/** Each registration can wake the loop once, even before the poll returns. The
+ *  loop must remember early wakeups.
  */
 trait Waker {
+
+  /** Signal the loop and return promptly. Runs inline outside the connection
+   *  and queue locks. Non-fatal exceptions go to stderr and leave other wakeups
+   *  unaffected.
+   */
   def wake(): Unit
 }
 
-/** Callers check their condition and register under the same state lock.
- *  Cancellation and delivery only need the lock on this collection.
- */
+// Hold the condition's lock across the check and add to avoid lost wakeups.
 private[client] final class Wakers {
   private var entries = Map.empty[Object, Waker]
 

@@ -66,8 +66,7 @@ object ListClipboardTypes extends IOApp {
 
         for {
           selection <- IO.ref(Option.empty[Vector[String]])
-          // Keep ownership changes masked from delivery through registration
-          // or destruction. Each offer sends its own MIME type events.
+          // Cancellation before registration or destruction would leak the offer.
           announcements = device.events.handleMasked { _ => event =>
             event match {
               case DataOffer(offer) =>

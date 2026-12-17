@@ -11,15 +11,36 @@ final class EventQueue[F[_]] private (val toInner: Inner.EventQueue)(using
 ) {
   private val connection = ClientConnection.fromInner[F](toInner.connection)
 
-  /** Reserve a read only when both this queue and the native queue are empty.
+  /** Yield `None` if this queue or the native queue has pending events.
+   *
+   *  Acquisition can fail with
+   *    - [[wayland4s.core.client.ClientException.InvalidState]] if the queue or
+   *      connection is closed.
+   *    - [[wayland4s.core.client.ClientException.ConnectionFailure]] if the
+   *      connection has failed or read preparation fails.
    */
   def prepareRead: Resource[F, Option[PreparedRead[F]]] =
     PreparedRead.reserve[F](toInner.prepareRead())
 
-  /** Wait for a reader to collect events for this queue. */
+  /** Wait for pending events without reading the socket. Another consumer may
+   *  take them before the next dispatch.
+   *
+   *  The effect can fail with
+   *    - [[wayland4s.core.client.ClientException.InvalidState]] if the queue or
+   *      connection is closed.
+   *    - [[wayland4s.core.client.ClientException.ConnectionFailure]] if the
+   *      connection has failed.
+   */
   def awaitPending: F[Unit] = awaitReadiness(toInner.pollPending)
 
-  /** Reserve the queue for one consumer across successive deliveries. */
+  /** Reserve exclusive dispatch for the resource scope.
+   *
+   *  Acquisition can fail with
+   *    - [[wayland4s.core.client.ClientException.InvalidState]] if the queue or
+   *      connection is closed or the queue is already dispatching.
+   *    - [[wayland4s.core.client.ClientException.ConnectionFailure]] if the
+   *      connection has failed.
+   */
   def openDispatch: Resource[F, DispatchSession[F]] =
     Resource
       .make(F.delay(toInner.openDispatch()))(session =>
@@ -27,7 +48,14 @@ final class EventQueue[F[_]] private (val toInner: Inner.EventQueue)(using
       )
       .map(new DispatchSession(_))
 
-  /** Collect pending events and drain this queue, without reading the socket.
+  /** Drain pending events without reading or flushing the socket. Count every
+   *  delivery, including unmatched events. Handler errors propagate unchanged.
+   *
+   *  The effect can fail with
+   *    - [[wayland4s.core.client.ClientException.InvalidState]] if the queue or
+   *      connection is closed or the queue is already dispatching.
+   *    - [[wayland4s.core.client.ClientException.ConnectionFailure]] if the
+   *      connection has failed or collecting or decoding events fails.
    */
   def dispatchPending(handler: Handler[F]): F[Int] =
     openDispatch.use { session =>
@@ -42,13 +70,31 @@ final class EventQueue[F[_]] private (val toInner: Inner.EventQueue)(using
         PreparedRead.flush(connection).as(count)
     }
 
-  /** Handle pending events, or wait for one read turn. Input for other queues
-   *  alone may result in a count of zero.
+  /** Dispatch pending events or wait for one read. The count includes misses
+   *  and can be zero when only other queues receive events.
+   *
+   *  The effect can fail with
+   *    - [[wayland4s.core.client.ClientException.InvalidState]] if the queue or
+   *      connection is closed or the queue is already dispatching.
+   *    - [[wayland4s.core.client.ClientException.OperationFailed]] if flushing
+   *      or polling fails.
+   *    - [[wayland4s.core.client.ClientException.ConnectionFailure]] if the
+   *      connection has failed or fails during dispatch.
    */
   def dispatch(handler: Handler[F]): F[Int] =
     openDispatch.use(turn(_, handler))
 
-  /** Dispatch this queue until the server replies to a sync request. */
+  /** Dispatch until the server replies to a sync request, then drain this queue
+   *  once more. The handler never receives the reply.
+   *
+   *  The effect can fail with
+   *    - [[wayland4s.core.client.ClientException.InvalidState]] if the queue or
+   *      connection is closed or the queue is already dispatching.
+   *    - [[wayland4s.core.client.ClientException.OperationFailed]] if creating
+   *      the sync callback, flushing or polling fails.
+   *    - [[wayland4s.core.client.ClientException.ConnectionFailure]] if the
+   *      connection has failed or fails during the roundtrip.
+   */
   def roundtrip(handler: Handler[F]): F[Unit] = {
     val resources = for {
       session <- openDispatch

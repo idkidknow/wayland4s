@@ -17,8 +17,8 @@ final class Fd private[client] (private var descriptor: Int)
     descriptor
   }
 
-  /** Transfer ownership without duplicating. Closing this handle (including via
-   *  event discard) no longer affects the new owner.
+  /** Transfer ownership without duplicating the fd. The new handle survives
+   *  event discard.
    *
    *  @throws ClientException.InvalidState
    *    if this handle was closed or moved.

@@ -9,7 +9,6 @@ private[client] def awaitReadiness[F[_], A](
     poll: Waker => Readiness[A]
 )(using F: Async[F]): F[A] =
   F.asyncCheckAttempt[Option[A]] { resume =>
-    // A wakeup resumes the fiber with None to check the condition again.
     F.delay {
       poll(() => resume(Right(None))) match {
         case Readiness.Ready(value) => Right(Some(value))

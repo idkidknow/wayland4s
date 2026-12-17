@@ -2,7 +2,6 @@ package wayland4s.scanner
 
 import scala.meta.*
 
-/** Runtime names spliced into generated client bindings. */
 private[scanner] object RuntimeRefs {
   private val Core = q"_root_.wayland4s.core"
   private val Client = q"$Core.client"

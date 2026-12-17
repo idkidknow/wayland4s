@@ -5,10 +5,10 @@ sealed trait Incoming {
   def sender: Proxy[I]
   def event: ClientEvent[I] & EventOf[I]
 
-  /** Discard this delivery and close all of its file descriptors. */
+  /** Close the delivery's file descriptors without destroying any proxies. */
   final def discard(): Unit = event.discard()
 
-  /** Select the event family of this exact proxy. */
+  /** Match the sender by identity, even after its destruction. */
   final def eventFrom[J](proxy: Proxy[J]): Option[EventOf[J]] =
     // Proxy is invariant, so identical sender handles have the same interface.
     Option.when(sender eq proxy)(event.asInstanceOf[EventOf[J]])
