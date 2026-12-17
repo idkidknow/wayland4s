@@ -7,10 +7,15 @@ import java.nio.charset.StandardCharsets.UTF_8
 import scala.scalanative.libc.stdlib
 import scala.scalanative.libc.string.memcpy
 import scala.scalanative.posix.errno.EAGAIN
+import scala.scalanative.posix.errno.EINTR
 import scala.scalanative.posix.errno.EPIPE
 import scala.scalanative.posix.errno.EPROTO
 import scala.scalanative.posix.errno.EWOULDBLOCK
 import scala.scalanative.posix.errno.errno
+import scala.scalanative.posix.fcntl.O_CLOEXEC
+import scala.scalanative.posix.fcntl.O_NONBLOCK
+import scala.scalanative.posix.poll as posixPoll
+import scala.scalanative.posix.pollOps.*
 import scala.scalanative.unsafe.*
 import scala.scalanative.unsigned.*
 
@@ -105,6 +110,8 @@ private[internal] object Platform extends PlatformAPI {
     Zone.acquire(use)
 
   extension (zone: Allocator) {
+    def allocatePollFdArray(count: Int): PollFdArray =
+      alloc[posixPoll.struct_pollfd](count)(using zone)
     def allocateWlInterface(): WlInterface = wl_interface()(using zone)
     def allocateWlArgumentArray(count: Int): WlArgumentArray =
       alloc[wl_argument](count)(using zone)
@@ -147,6 +154,39 @@ private[internal] object Platform extends PlatformAPI {
   def closeFd(fd: Int): Unit = {
     scala.scalanative.posix.unistd.close(fd)
   }
+
+  def isInterrupted(n: Int): Boolean = n == EINTR
+
+  private def syscallResult(result: Int): Either[Int, Int] =
+    if (result < 0) Left(errno) else Right(result)
+
+  val EFD_CLOEXEC: Int = O_CLOEXEC
+  val EFD_NONBLOCK: Int = O_NONBLOCK
+
+  def eventFd(init: Int, flags: Int): Either[Int, Int] =
+    syscallResult(EventFd.eventfd(init.toUInt, flags))
+
+  def eventFdWrite(fd: Int, value: Long): Either[Int, Int] =
+    syscallResult(EventFd.eventfd_write(fd, value.toULong))
+
+  opaque type PollFdArray <: AnyRef = Ptr[posixPoll.struct_pollfd]
+  extension (fds: PollFdArray) {
+    def setPollFd(index: Int, fd: Int, events: Short): Unit = {
+      val entry = fds + index
+      entry.fd = fd
+      entry.events = events
+    }
+    def revents(index: Int): Short = (fds + index).revents
+  }
+
+  val POLLIN: Short = posixPoll.POLLIN.toShort
+  val POLLOUT: Short = posixPoll.POLLOUT.toShort
+  val POLLERR: Short = posixPoll.POLLERR.toShort
+  val POLLHUP: Short = posixPoll.POLLHUP.toShort
+  val POLLNVAL: Short = posixPoll.POLLNVAL.toShort
+
+  def poll(fds: PollFdArray, count: Int, timeoutMs: Int): Either[Int, Int] =
+    syscallResult(posixPoll.poll(fds, count.toUInt, timeoutMs))
 
   def allocateDispatcherMarker(): (Address, () => Unit) = {
     val marker = stdlib.malloc(1.toUSize)
@@ -272,4 +312,10 @@ private[internal] object Platform extends PlatformAPI {
     wl.wl_proxy_get_listener(cast(proxy))
   def wlProxyGetUserData(proxy: WlProxy): Address | Null =
     wl.wl_proxy_get_user_data(cast(proxy))
+}
+
+@extern
+private object EventFd {
+  def eventfd(init: CUnsignedInt, flags: CInt): CInt = extern
+  def eventfd_write(fd: CInt, value: CUnsignedLongLong): CInt = extern
 }

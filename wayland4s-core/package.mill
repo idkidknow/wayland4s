@@ -29,7 +29,13 @@ trait CoreModule extends ProtocolLibrary with WaylandPublishModule {
 
 object jvm extends CoreModule with JextractModule {
   def jextractPackage = "wayland4s.core.internal"
-  def jextractHeaders = Seq("wayland-client-core.h", "errno.h", "unistd.h")
+  def jextractHeaders = Seq(
+    "wayland-client-core.h",
+    "errno.h",
+    "unistd.h",
+    "poll.h",
+    "sys/eventfd.h",
+  )
   override def jextractLibraries = Seq("wayland-client")
   override def jextractIncludeDirs = Task { Seq(waylandIncludeDir()) }
 }

@@ -63,6 +63,7 @@ private[internal] trait PlatformAPI {
 
   type Allocator <: AnyRef
   extension (memory: Allocator) {
+    def allocatePollFdArray(count: Int): PollFdArray
     def allocateWlInterface(): WlInterface
     def allocateWlArgumentArray(count: Int): WlArgumentArray
     def allocateWlArray(bytes: IArray[Byte]): WlArray
@@ -78,6 +79,28 @@ private[internal] trait PlatformAPI {
   def withMemory[A](use: Allocator => A): A
 
   def closeFd(fd: Int): Unit
+  def isInterrupted(errno: Int): Boolean
+
+  val EFD_CLOEXEC: Int
+  val EFD_NONBLOCK: Int
+  def eventFd(init: Int, flags: Int): Either[Int, Int]
+  def eventFdWrite(fd: Int, value: Long): Either[Int, Int]
+
+  /** `struct pollfd *` */
+  type PollFdArray <: AnyRef
+  extension (fds: PollFdArray) {
+    def setPollFd(index: Int, fd: Int, events: Short): Unit
+    def revents(index: Int): Short
+  }
+
+  val POLLIN: Short
+  val POLLOUT: Short
+  val POLLERR: Short
+  val POLLHUP: Short
+  val POLLNVAL: Short
+
+  /** Return errno on failure or the number of entries with nonzero revents. */
+  def poll(fds: PollFdArray, count: Int, timeoutMs: Int): Either[Int, Int]
 
   /** A unique implementation pointer for a connection and the action that frees
    *  it.

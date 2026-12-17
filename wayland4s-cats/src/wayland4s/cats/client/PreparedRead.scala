@@ -4,7 +4,6 @@ import cats.effect.Async
 import cats.effect.Resource
 import cats.syntax.all.*
 import wayland4s.cats.client.ClientConnection.TryFlushResult
-import wayland4s.cats.internal
 import wayland4s.core.client as Inner
 
 import scala.util.Try
@@ -29,30 +28,25 @@ final class PreparedRead[F[_]] private (inner: Inner.PreparedRead)(using
   private def waitForInput(connection: ClientConnection[F]): F[Unit] =
     F.tailRecM(()) { _ =>
       PreparedRead.flush(connection).flatMap { result =>
-        val events =
-          if (result == TryFlushResult.WouldBlock)
-            (internal.POLLIN | internal.POLLOUT).toShort
-          else internal.POLLIN
-        pollSocket(events)
+        pollSocket(watchWritable = result == TryFlushResult.WouldBlock)
           .map(readable => if (readable) Right(()) else Left(()))
       }
     }
 
-  private def pollSocket(events: Short): F[Boolean] =
-    F.bracket(F.delay(internal.openEventFd())) { wake =>
+  private def pollSocket(watchWritable: Boolean): F[Boolean] =
+    F.bracket(F.delay(new Inner.SocketPoll(fd, watchWritable))) { poll =>
       F.async[Boolean] { complete =>
         F.delay {
-          val thread = new Thread(() =>
-            complete(Try(internal.simplePoll(fd, wake, events)).toEither)
-          )
+          val thread =
+            new Thread(() => complete(Try(poll.awaitReadable()).toEither))
           thread.start()
           Some(F.blocking {
-            internal.signalEventFd(wake)
+            poll.wake()
             thread.join()
           })
         }
       }
-    }(wake => F.delay(internal.closeFd(wake)))
+    }(poll => F.delay(poll.close()))
 }
 
 private[client] object PreparedRead {

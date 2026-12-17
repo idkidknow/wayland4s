@@ -1,6 +1,5 @@
 package build.`wayland4s-cats`
 
-import build.JextractModule
 import build.WaylandNativeModule
 import build.WaylandPublishModule
 import build.`wayland4s-core` as core
@@ -14,10 +13,8 @@ trait CatsModule extends ProtocolLibrary with WaylandPublishModule {
   def protocolSources = wayland.catsSources
 }
 
-object jvm extends CatsModule with JextractModule {
+object jvm extends CatsModule {
   def moduleDeps = Seq(core.jvm)
-  def jextractPackage = "wayland4s.cats.internal"
-  def jextractHeaders = Seq("errno.h", "unistd.h", "poll.h", "sys/eventfd.h")
 }
 
 object native extends CatsModule with WaylandNativeModule {

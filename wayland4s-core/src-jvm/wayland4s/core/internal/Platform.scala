@@ -72,6 +72,8 @@ private[internal] object Platform extends PlatformAPI {
     Using.resource(Arena.ofConfined())(use)
 
   extension (arena: Allocator) {
+    def allocatePollFdArray(count: Int): PollFdArray =
+      pollfd.allocateArray(count, arena)
     def allocateWlInterface(): WlInterface = wl_interface.allocate(arena)
     def allocateWlArgumentArray(count: Int): WlArgumentArray =
       wl_argument.allocateArray(count, arena)
@@ -128,6 +130,46 @@ private[internal] object Platform extends PlatformAPI {
     if (p.address() == 0) null else p
 
   def closeFd(fd: Int): Unit = { c.close(fd); () }
+  def isInterrupted(errno: Int): Boolean = errno == c.EINTR()
+
+  private def syscallResult(result: Int): Either[Int, Int] =
+    if (result < 0) Left(Errno.value) else Right(result)
+
+  val EFD_CLOEXEC: Int = c.EFD_CLOEXEC()
+  val EFD_NONBLOCK: Int = c.EFD_NONBLOCK()
+
+  private lazy val eventFdHandle =
+    capturing(c.eventfd$address(), c.eventfd$descriptor())
+  private lazy val eventFdWriteHandle =
+    capturing(c.eventfd_write$address(), c.eventfd_write$descriptor())
+
+  def eventFd(init: Int, flags: Int): Either[Int, Int] =
+    syscallResult(eventFdHandle.invokeExact(Errno.buffer, init, flags): Int)
+
+  def eventFdWrite(fd: Int, value: Long): Either[Int, Int] =
+    syscallResult(eventFdWriteHandle.invokeExact(Errno.buffer, fd, value): Int)
+
+  opaque type PollFdArray <: AnyRef = MemorySegment
+  extension (fds: PollFdArray) {
+    def setPollFd(index: Int, fd: Int, events: Short): Unit = {
+      val entry = pollfd.asSlice(fds, index)
+      pollfd.fd(entry, fd)
+      pollfd.events(entry, events)
+    }
+    def revents(index: Int): Short = pollfd.revents(pollfd.asSlice(fds, index))
+  }
+
+  val POLLIN: Short = c.POLLIN().toShort
+  val POLLOUT: Short = c.POLLOUT().toShort
+  val POLLERR: Short = c.POLLERR().toShort
+  val POLLHUP: Short = c.POLLHUP().toShort
+  val POLLNVAL: Short = c.POLLNVAL().toShort
+
+  private lazy val pollHandle = capturing(c.poll$address(), c.poll$descriptor())
+  def poll(fds: PollFdArray, count: Int, timeoutMs: Int): Either[Int, Int] =
+    syscallResult(
+      pollHandle.invokeExact(Errno.buffer, fds, count.toLong, timeoutMs): Int
+    )
 
   def allocateDispatcherMarker(): (Address, () => Unit) = {
     val arena = Arena.ofShared()
