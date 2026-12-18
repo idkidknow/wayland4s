@@ -17,11 +17,11 @@ final class EventQueue private[client] (val connection: ClientConnection)
   private var stopped: Option[
     ClientException.ConnectionFailure | ClientException.InvalidState
   ] = None
-  private var waiters = Set.empty[Waiter]
+  private var pendingWaiters = Set.empty[Waiter]
 
   private final class Waiter(wake: Either[Throwable, Unit] => Unit)
       extends AutoCloseable {
-    def close(): Unit = pending.synchronized { waiters -= this }
+    def close(): Unit = pending.synchronized { pendingWaiters -= this }
 
     def signal(result: Either[Throwable, Unit]): Unit =
       try wake(result)
@@ -42,7 +42,7 @@ final class EventQueue private[client] (val connection: ClientConnection)
     val immediate = pending.synchronized {
       if (pending.nonEmpty || stopped.isDefined) Some(stopped.toLeft(()))
       else {
-        waiters += waiter
+        pendingWaiters += waiter
         None
       }
     }
@@ -51,11 +51,11 @@ final class EventQueue private[client] (val connection: ClientConnection)
   }
 
   /** Called with the dispatch and queue locks held. */
-  private def wakeWaiters(): Unit =
-    if (waiters.nonEmpty) {
-      val ready = waiters
-      waiters = Set.empty
-      connection.deferWake { () =>
+  private def notifyPendingWaiters(): Unit =
+    if (pendingWaiters.nonEmpty) {
+      val ready = pendingWaiters
+      pendingWaiters = Set.empty
+      connection.dispatchLock.afterUnlock {
         // A later event in the same native dispatch may have failed.
         val result = pending.synchronized(stopped.toLeft(()))
         ready.foreach(_.signal(result))
@@ -68,7 +68,7 @@ final class EventQueue private[client] (val connection: ClientConnection)
         case Some(_) => entry.release()
         case None =>
           pending.append(entry)
-          if (pending.size == 1) wakeWaiters()
+          if (pending.size == 1) notifyPendingWaiters()
       }
     }
 
@@ -79,7 +79,7 @@ final class EventQueue private[client] (val connection: ClientConnection)
       stopped = Some(cause)
       pending.foreach(_.release())
       pending.clear()
-      wakeWaiters()
+      notifyPendingWaiters()
     }
   }
 

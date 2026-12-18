@@ -26,30 +26,32 @@ final class ClientConnection private (
    *  Nested Scala locks follow dispatchLock -> stateLock -> the event queue.
    *  Only dispatchLock spans a C dispatch. User handlers run outside all three.
    */
-  private val dispatchLock = new Object
-  private val stateLock = new Object
+  private[client] object dispatchLock {
+    // A native dispatch distributes events across Scala queues. Defer
+    // their onPending callbacks until dispatch returns and we release
+    // the locks, since a callback may itself dispatch events or close
+    // a queue.
+    private var deferredNotifications = List.empty[() => Unit]
 
-  /** Guarded by dispatchLock. A native dispatch may ready several queues.
-   *  Detach the batch before unlocking so a wakeup may itself dispatch or close
-   *  a queue.
-   */
-  private var wakes = List.empty[() => Unit]
+    /** The caller must hold the dispatch lock. */
+    def afterUnlock(notification: => Unit): Unit =
+      deferredNotifications = (() => notification) :: deferredNotifications
 
-  private[client] def deferWake(wake: () => Unit): Unit =
-    wakes = wake :: wakes
-
-  private def withWakeups[A](body: => A): A = {
-    var ready = List.empty[() => Unit]
-    try
-      dispatchLock.synchronized {
-        try body
-        finally {
-          ready = wakes
-          wakes = Nil
+    def apply[A](body: => A): A = {
+      var notifications = List.empty[() => Unit]
+      try
+        synchronized {
+          try body
+          finally {
+            notifications = deferredNotifications
+            deferredNotifications = Nil
+          }
         }
-      }
-    finally ready.foreach(_())
+      finally notifications.foreach(_())
+    }
   }
+
+  private val stateLock = new Object
 
   val defaultQueue: EventQueue = new EventQueue(this)
   val display: Proxy[WlDisplay] = new Proxy(defaultQueue, WlDisplay, 0L)
@@ -275,7 +277,7 @@ final class ClientConnection private (
       target: Proxy[?],
       opcode: Int,
       args: Seq[RequestArg],
-  ): Unit = withWakeups {
+  ): Unit = dispatchLock {
     stateLock.synchronized {
       checkOpen()
       marshal(resolve(target), opcode, None, None, args)
@@ -290,7 +292,7 @@ final class ClientConnection private (
       version: Option[Int],
       args: Seq[RequestArg],
       queue: EventQueue,
-  ): Proxy[J] = withWakeups {
+  ): Proxy[J] = dispatchLock {
     // A reply can arrive as soon as marshal returns. Install the dispatcher
     // before another thread can dispatch that first event.
     stateLock.synchronized {
@@ -307,7 +309,7 @@ final class ClientConnection private (
   /** Try to flush buffered requests without waiting for the socket. All client
    *  errors, including a failed or closed connection, are returned as Err.
    */
-  def tryFlush(): TryFlushResult = withWakeups {
+  def tryFlush(): TryFlushResult = dispatchLock {
     stateLock.synchronized {
       unavailable match {
         case Some(cause) => TryFlushResult.Err(cause)
@@ -381,7 +383,7 @@ final class ClientConnection private (
     }
 
   private[client] def failDecode(cause: Throwable): ConnectionFailure =
-    withWakeups(fail(new BindingError(cause)))
+    dispatchLock(fail(new BindingError(cause)))
 
   /** Called under the dispatch lock while the display is live. */
   private def failDisplay(errno: Int): ConnectionFailure =
@@ -402,7 +404,7 @@ final class ClientConnection private (
    *  @throws ClientException.ConnectionFailure
    *    if the connection has failed or native dispatch or event capture fails.
    */
-  def collectPending(): Unit = withWakeups {
+  def collectPending(): Unit = dispatchLock {
     stateLock.synchronized(checkOpen())
     internal
       .wlDisplayDispatchQueuePending(displayPtr, nativeQueue)
@@ -435,7 +437,7 @@ final class ClientConnection private (
 
   /** The dispatch lock excludes an event in transit to the selected queue. */
   private def reserveRead(queue: Option[EventQueue]): Option[PreparedRead] =
-    withWakeups {
+    dispatchLock {
       stateLock.synchronized {
         checkQueue(queue.getOrElse(defaultQueue))
         if (queue.exists(_.hasPending)) None
@@ -460,7 +462,7 @@ final class ClientConnection private (
       throw cause
     }
     internal.wlDisplayReadEvents(displayPtr).left.foreach { errno =>
-      withWakeups { throw failDisplay(errno) }
+      dispatchLock { throw failDisplay(errno) }
     }
     stateLock.synchronized(failure.foreach(throw _))
   }
@@ -484,7 +486,7 @@ final class ClientConnection private (
       activeDispatches -= queue
     }
 
-  private[client] def closeQueue(queue: EventQueue): Unit = withWakeups {
+  private[client] def closeQueue(queue: EventQueue): Unit = dispatchLock {
     stateLock.synchronized {
       if (queues.contains(queue)) {
         if (queue eq defaultQueue)
@@ -506,7 +508,7 @@ final class ClientConnection private (
    *  @throws ClientException.InvalidState
    *    if any read or dispatch is outstanding.
    */
-  override def close(): Unit = withWakeups {
+  override def close(): Unit = dispatchLock {
     stateLock.synchronized {
       if (preparedReads != 0 || activeDispatches.nonEmpty)
         throw new InvalidState(
