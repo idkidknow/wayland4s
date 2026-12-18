@@ -17,50 +17,22 @@ final class EventQueue private[client] (val connection: ClientConnection)
   private var stopped: Option[
     ClientException.ConnectionFailure | ClientException.InvalidState
   ] = None
-  private var pendingWaiters = Set.empty[Waiter]
+  private val pendingWakers = new Wakers
 
-  private final class Waiter(wake: Either[Throwable, Unit] => Unit)
-      extends AutoCloseable {
-    def close(): Unit = pending.synchronized { pendingWaiters -= this }
-
-    def signal(result: Either[Throwable, Unit]): Unit =
-      try wake(result)
-      catch { case NonFatal(t) => t.printStackTrace() }
-  }
-
-  /** Register a one-shot wakeup for pending events or queue termination. May
-   *  run immediately if already ready. A closed queue signals
-   *  [[ClientException.InvalidState]] and a failed connection signals its
-   *  [[ClientException.ConnectionFailure]] through `Left`. Readiness reserves
-   *  no event. Closing the registration removes it unless a wakeup was already
-   *  selected. The callback runs inline outside internal locks and should
-   *  return promptly. Non-fatal callback errors are reported to stderr so other
-   *  waiters still run.
+  /** Check for collected events without consuming one. If the queue is empty,
+   *  register a one-shot wakeup for new events or queue termination. Poll again
+   *  when woken.
+   *
+   *  @throws ClientException.InvalidState
+   *    if the queue or connection is closed.
+   *  @throws ClientException.ConnectionFailure
+   *    if the connection has failed.
    */
-  def onPending(wake: Either[Throwable, Unit] => Unit): AutoCloseable = {
-    val waiter = new Waiter(wake)
-    val immediate = pending.synchronized {
-      if (pending.nonEmpty || stopped.isDefined) Some(stopped.toLeft(()))
-      else {
-        pendingWaiters += waiter
-        None
-      }
-    }
-    immediate.foreach(waiter.signal)
-    waiter
+  def pollPending(waker: Waker): Readiness[Unit] = pending.synchronized {
+    stopped.foreach(throw _)
+    if (pending.nonEmpty) Readiness.Ready(())
+    else Readiness.Waiting(pendingWakers.add(waker))
   }
-
-  /** Called with the dispatch and queue locks held. */
-  private def notifyPendingWaiters(): Unit =
-    if (pendingWaiters.nonEmpty) {
-      val ready = pendingWaiters
-      pendingWaiters = Set.empty
-      connection.dispatchLock.afterUnlock {
-        // A later event in the same native dispatch may have failed.
-        val result = pending.synchronized(stopped.toLeft(()))
-        ready.foreach(_.signal(result))
-      }
-    }
 
   private[client] def enqueue(entry: PendingEvent[?]): Unit =
     pending.synchronized {
@@ -68,7 +40,8 @@ final class EventQueue private[client] (val connection: ClientConnection)
         case Some(_) => entry.release()
         case None =>
           pending.append(entry)
-          if (pending.size == 1) notifyPendingWaiters()
+          if (pending.size == 1)
+            connection.dispatchLock.wakeAfterUnlock(pendingWakers)
       }
     }
 
@@ -79,7 +52,7 @@ final class EventQueue private[client] (val connection: ClientConnection)
       stopped = Some(cause)
       pending.foreach(_.release())
       pending.clear()
-      notifyPendingWaiters()
+      connection.dispatchLock.wakeAfterUnlock(pendingWakers)
     }
   }
 

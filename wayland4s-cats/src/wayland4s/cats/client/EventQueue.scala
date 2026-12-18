@@ -19,13 +19,7 @@ final class EventQueue[F[_]] private (val toInner: Inner.EventQueue)(using
     PreparedRead.reserve[F](toInner.prepareRead())
 
   /** Wait for a reader to collect events for this queue. */
-  def awaitPending: F[Unit] =
-    F.async[Unit] { wake =>
-      F.delay {
-        val registration = toInner.onPending(wake)
-        Some(F.delay(registration.close()))
-      }
-    }
+  def awaitPending: F[Unit] = awaitReadiness(toInner.pollPending)
 
   /** Reserve the queue for one consumer across successive deliveries. */
   def openDispatch: Resource[F, DispatchSession[F]] =

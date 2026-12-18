@@ -27,27 +27,25 @@ final class ClientConnection private (
    *  Only dispatchLock spans a C dispatch. User handlers run outside all three.
    */
   private[client] object dispatchLock {
-    // A native dispatch distributes events across Scala queues. Defer
-    // their onPending callbacks until dispatch returns and we release
-    // the locks, since a callback may itself dispatch events or close
-    // a queue.
-    private var deferredNotifications = List.empty[() => Unit]
+    // A native dispatch can ready several queues. A waker may resume its
+    // event loop inline, so wake each affected group after releasing the locks.
+    private var deferred = Set.empty[Wakers]
 
     /** The caller must hold the dispatch lock. */
-    def afterUnlock(notification: => Unit): Unit =
-      deferredNotifications = (() => notification) :: deferredNotifications
+    def wakeAfterUnlock(wakers: Wakers): Unit =
+      deferred += wakers
 
     def apply[A](body: => A): A = {
-      var notifications = List.empty[() => Unit]
+      var ready = Set.empty[Wakers]
       try
         synchronized {
           try body
           finally {
-            notifications = deferredNotifications
-            deferredNotifications = Nil
+            ready = deferred
+            deferred = Set.empty
           }
         }
-      finally notifications.foreach(_())
+      finally ready.foreach(_.wakeAll())
     }
   }
 
