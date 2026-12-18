@@ -23,6 +23,9 @@ final class ClientConnection[F[_]] private (
 
   def tryFlush: F[ClientConnection.TryFlushResult] = F.delay(toInner.tryFlush())
 
+  private[client] def awaitFailure: F[Unit] =
+    awaitReadiness(toInner.pollFailure).flatMap(F.raiseError[Unit])
+
   /** Reserve a read if the native queue is empty. */
   def prepareRead: Resource[F, Option[PreparedRead[F]]] =
     PreparedRead.reserve[F](toInner.prepareRead())

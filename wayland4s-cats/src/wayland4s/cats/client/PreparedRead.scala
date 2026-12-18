@@ -24,6 +24,9 @@ final class PreparedRead[F[_]] private (inner: Inner.PreparedRead)(using
   def read: F[Unit] = F.blocking(inner.read())
 
   private[client] def awaitReadable(connection: ClientConnection[F]): F[Unit] =
+    F.race(connection.awaitFailure, waitForInput(connection)).void
+
+  private def waitForInput(connection: ClientConnection[F]): F[Unit] =
     F.tailRecM(()) { _ =>
       PreparedRead.flush(connection).flatMap { result =>
         val events =

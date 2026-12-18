@@ -4,6 +4,10 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 /** One libwayland read reservation. Borrow fd to poll the display until this
  *  reservation is read or closed. The display owns the descriptor.
+ *
+ *  If another thread can fail the connection, use
+ *  [[ClientConnection.pollFailure]] to wake the event loop even if the display
+ *  stays idle. Close the reservation if the wait ends without a read.
  */
 final class PreparedRead private[client] (
     val fd: Int,

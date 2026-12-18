@@ -83,6 +83,7 @@ final class ClientConnection private (
    *  cause.
    */
   private var failure: Option[ConnectionFailure] = None
+  private val failureWakers = new Wakers
 
   // All Scala queues receive events from this one private libwayland queue.
   dispatcher.onEvent { (sender, opcode, message, args) =>
@@ -329,7 +330,9 @@ final class ClientConnection private (
         TryFlushResult.Err(new OperationFailed("wl_display_flush", Some(errno)))
     }
 
-  /** Borrow the display descriptor for readiness notification only.
+  /** Borrow the display descriptor for readiness notification only. Use
+   *  [[pollFailure]] to interrupt a wait if another thread can fail the
+   *  connection while the socket is idle.
    *
    *  @throws ClientException.InvalidState
    *    if the connection is closed.
@@ -340,6 +343,22 @@ final class ClientConnection private (
     checkOpen()
     internal.wlDisplayGetFd(displayPtr)
   }
+
+  /** Return the first connection failure or register a one-shot wakeup for
+   *  failure or close. Poll again when woken. A local decoding failure can stop
+   *  all queues without making the display descriptor readable.
+   *
+   *  @throws ClientException.InvalidState
+   *    if the connection is closed.
+   */
+  def pollFailure(waker: Waker): Readiness[ConnectionFailure] =
+    stateLock.synchronized {
+      unavailable match {
+        case Some(closed: InvalidState) => throw closed
+        case Some(cause: ConnectionFailure) => Readiness.Ready(cause)
+        case None => Readiness.Waiting(failureWakers.add(waker))
+      }
+    }
 
   /** The caller must hold stateLock. */
   private def unavailable: Option[ConnectionFailure | InvalidState] =
@@ -376,6 +395,7 @@ final class ClientConnection private (
       failure.getOrElse {
         failure = Some(cause)
         queues.foreach(_.stop(cause))
+        dispatchLock.wakeAfterUnlock(failureWakers)
         cause
       }
     }
@@ -513,6 +533,7 @@ final class ClientConnection private (
           "finish outstanding reads and dispatches before closing the connection"
         )
       if (knownProxies.remove(display.token).isDefined) {
+        dispatchLock.wakeAfterUnlock(failureWakers)
         try {
           queues.foreach(
             _.stop(new InvalidState("connection is closed"))
@@ -557,7 +578,7 @@ object ClientConnection {
     val ptr = connected.getOrElse(
       throw new OperationFailed("wl_display_connect")
     )
-    onFailure(internal.wlDisplayDisconnect(ptr)) {
+    releaseOnFailure(internal.wlDisplayDisconnect(ptr)) {
       open(ptr, ownsDisplay = true)
     }
   }
@@ -586,23 +607,23 @@ object ClientConnection {
       .getOrElse(
         throw new OperationFailed("wl_display_create_queue")
       )
-    onFailure(internal.wlEventQueueDestroy(queue)) {
+    releaseOnFailure(internal.wlEventQueueDestroy(queue)) {
       val wrapper = internal
         .wlProxyCreateWrapper(ptr)
         .getOrElse(
           throw new OperationFailed("wl_proxy_create_wrapper")
         )
-      onFailure(internal.wlProxyWrapperDestroy(wrapper)) {
+      releaseOnFailure(internal.wlProxyWrapperDestroy(wrapper)) {
         internal.wlProxySetQueue(wrapper, queue)
         val dispatcher = internal.Dispatcher.open()
-        onFailure(dispatcher.close()) {
+        releaseOnFailure(dispatcher.close()) {
           new ClientConnection(ptr, queue, wrapper, dispatcher, ownsDisplay)
         }
       }
     }
   }
 
-  private inline def onFailure(inline release: Unit)(
+  private inline def releaseOnFailure(inline release: Unit)(
       inline open: ClientConnection
   ): ClientConnection = {
     var opened = false
