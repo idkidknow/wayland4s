@@ -1,9 +1,12 @@
 package build.`wayland4s-scanner`
 
+import build.WaylandPublishModule
 import mill.*
 import mill.scalalib.*
 
-object `package` extends ScalaModule {
+object `package` extends ScalaModule with WaylandPublishModule {
+  def pomDescription =
+    "Generate Scala client bindings from Wayland protocol XML"
   def mvnDeps = Seq(
     mvn"com.github.alexarchambault::case-app:2.2.0",
     mvn"org.scala-lang.modules::scala-xml:2.5.0",

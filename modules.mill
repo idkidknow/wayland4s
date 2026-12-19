@@ -11,7 +11,7 @@ import mill.scalalib.PlatformScalaModule
 import mill.scalanativelib.ScalaNativeModule
 import mill.scalanativelib.api.ReleaseMode
 
-inline val wayland4sVersion = "0.1.0-M2-SNAPSHOT"
+inline val wayland4sVersion = "0.1.0-M2"
 val projectScalaVersion = "3.9.0"
 
 trait WaylandPublishModule extends PublishModule {
